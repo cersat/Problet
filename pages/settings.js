@@ -252,6 +252,9 @@ const BTN_OPTIONS = {
 	newtab: [
 		{ key: 'incognito', type: 'switch', label: 'Открывать вкладку инкогнито' },
 	],
+	chars: [
+		{ key: 'names', type: 'switch', label: 'Показывать названия символов вместо Unicode-кода', note: 'В таблице символов при наведении на символ показывается его название (например, «Евро» или «Улыбающееся лицо»), а не код вроде U+20AC. Для редких знаков название английское.' },
+	],
 };
 const optsOpen = new Set(); // у каких кнопок раскрыты настройки (переживает перерисовку)
 
@@ -1255,7 +1258,31 @@ function renderSync(st) {
 	$('sync-pw').textContent = st.passwords === 'locked' && !st.error ? 'Пароли ждут: хранилище закрыто' : '';
 	$('sync-state').textContent = text;
 	$('sync-now').disabled = !!st.busy;
+	const pend = !st.logged && st.pending;
+	$('sync-pending').classList.toggle('hidden', !pend);
+	if (pend) $('sync-pending-text').textContent = 'Подтверди вход на своём устройстве с Problet, где ты уже вошёл. Код входа: ' + st.pending.code;
+	$('sync-2fa').checked = !!st.twoFactor;
+	renderApprovals(st.approvals || []);
 	syncExtra(st);
+}
+function renderApprovals(list) {
+	$('sync-approvals-box').classList.toggle('hidden', !list.length);
+	const ul = $('sync-approvals');
+	ul.textContent = '';
+	for (const a of list) {
+		const li = document.createElement('li');
+		const nm = document.createElement('span');
+		nm.className = 'nm';
+		nm.textContent = (a.site ? 'Сайт аккаунта' : a.name || 'Новое устройство') + ' · код ' + a.code;
+		const yes = document.createElement('button');
+		yes.textContent = 'Подтвердить';
+		yes.addEventListener('click', () => syncAct(async () => { await problet.syncApprove(a.id, true); return problet.syncStatus(); }));
+		const no = document.createElement('button');
+		no.textContent = 'Отклонить';
+		no.addEventListener('click', () => syncAct(async () => { await problet.syncApprove(a.id, false); return problet.syncStatus(); }));
+		li.append(nm, yes, no);
+		ul.append(li);
+	}
 }
 const syncAct = (fn) => run(async () => {
 	renderSync(await fn());
@@ -1349,6 +1376,8 @@ function syncExtra(st) {
 
 $('sync-login').addEventListener('click', () => syncAct(() => problet.syncLogin($('sync-nick').value.trim(), $('sync-pass').value)));
 $('sync-register').addEventListener('click', () => syncAct(() => problet.syncRegister($('sync-nick').value.trim(), $('sync-pass').value, $('sync-pass2').value)));
+$('sync-cancel').addEventListener('click', () => syncAct(async () => { await problet.syncCancelLogin(); return problet.syncStatus(); }));
+$('sync-2fa').addEventListener('change', () => syncAct(() => problet.syncTwoFactor($('sync-2fa').checked)));
 $('sync-logout').addEventListener('click', () => syncAct(() => problet.syncLogout()));
 $('sync-now').addEventListener('click', () => run(async () => {
 	renderSync({ ...(await problet.syncStatus()), busy: true });
@@ -1358,6 +1387,47 @@ $('sync-now').addEventListener('click', () => run(async () => {
 problet.syncStatus().then(renderSync).catch(() => {});
 addEventListener('focus', () => problet.syncStatus().then(renderSync).catch(() => {}));
 setInterval(() => problet.syncStatus().then(renderSync).catch(() => {}), 5000);
+
+// ---------- Поддержка ----------
+
+const spKind = () => $('sp-kind').value;
+function spSwitch() {
+	for (const box of document.querySelectorAll('[data-sp]')) box.classList.toggle('hidden', box.dataset.sp !== spKind());
+}
+function spMsg(text, cls, link) {
+	const el = $('sp-msg');
+	el.className = 'support-msg' + (cls ? ' ' + cls : '');
+	el.textContent = text;
+	if (link) {
+		const a = document.createElement('a');
+		a.href = link;
+		a.target = '_blank';
+		a.rel = 'noopener';
+		a.textContent = 'Открыть обращение';
+		el.append(' ', a);
+	}
+}
+$('sp-kind').addEventListener('change', spSwitch);
+$('sp-attach').addEventListener('change', () => {
+	$('sp-attach-note').textContent = $('sp-attach').checked ? '' : 'Без версии и системы разобраться в ошибке будет сложнее';
+});
+$('support-form').addEventListener('submit', async (e) => {
+	e.preventDefault();
+	const data = { kind: spKind(), title: $('sp-title').value, attach: $('sp-attach').checked };
+	for (const f of ['what', 'steps', 'expected', 'extra', 'idea', 'why', 'others']) data[f] = $('sp-' + f).value;
+	$('sp-send').disabled = true;
+	spMsg('Отправляю…');
+	try {
+		const r = await problet.supportSend(data);
+		spMsg(r.number ? 'Готово, обращение №' + r.number + ' создано.' : 'Готово, обращение создано.', 'ok', r.url);
+		for (const id of ['title', 'what', 'steps', 'expected', 'extra', 'idea', 'why', 'others']) $('sp-' + id).value = '';
+	} catch (err) {
+		spMsg(String((err && err.message) || err).replace(/^Error invoking remote method '[^']*': (Error: )?/, ''), 'bad');
+	}
+	$('sp-send').disabled = false;
+});
+$('sp-open').addEventListener('click', () => window.open('https://github.com/cersat/Problet/issues', '_blank', 'noopener'));
+spSwitch();
 
 // ---------- Пароли: выгрузка и загрузка ----------
 

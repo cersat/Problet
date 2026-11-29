@@ -12,6 +12,8 @@ const { app, net, safeStorage } = require('electron');
 
 const DEFAULT_URL = 'https://problet.dar-site.uk/';
 const EVERY = 5 * 60 * 1000;
+const WAIT_STEP = Number(process.env.PROBLET_APPROVAL_STEP) || 2500; // как часто новое устройство спрашивает, подтвердили ли вход
+const APPROVALS_EVERY = Number(process.env.PROBLET_APPROVALS_EVERY) || 10000; // как часто вошедшее устройство ищет входы, ждущие подтверждения
 const NICK = /^[A-Za-z0-9_.-]{3,32}$/;
 const MIN_PASSWORD = 8;
 const KINDS = ['bookmarks', 'spaces', 'tabs', 'settings', 'passwords'];
@@ -22,7 +24,9 @@ let acc = null; // { nick, token, deviceId, encKey: Buffer, kinds: { вид: { r
 let busy = null;
 let timer = null;
 let soonTimer = null;
-const info = { last: 0, error: '', passwords: '', remoteTabs: [] };
+const info = { last: 0, error: '', passwords: '', remoteTabs: [], pending: null, twoFactor: false, approvals: [] };
+let approvalTimer = null;
+let onApprovals = () => {}; // main.js: показать окно подтверждения, когда появляется новый вход
 
 const url = (p) => (process.env.PROBLET_SYNC_URL || DEFAULT_URL).replace(/\/?$/, '/') + p.replace(/^\//, '');
 const file = () => path.join(app.getPath('userData'), 'sync.json');
@@ -133,11 +137,50 @@ async function enter(kind, nick, password) {
 	const { auth, encKey } = derive(nick, password);
 	const deviceId = newDeviceId();
 	const r = await request('POST', '/api/account/' + kind, { nick, auth, device: deviceName(), deviceId, os: deviceOs() });
-	acc = { nick: r.nick || nick, token: r.token, deviceId, encKey, kinds: {} };
+	if (r.pending) {
+		// У аккаунта включено подтверждение входа: ждём «да» на уже вошедшем устройстве, пока ничего не сохраняем
+		info.error = '';
+		info.pending = { nick, code: String(r.code || ''), expires: Number(r.expires) || Date.now() + 5 * 60000, request: String(r.request || ''), deviceId, encKey };
+		waitApproval(info.pending);
+		return status();
+	}
+	finishLogin(r.nick || nick, r.token, deviceId, encKey);
+	return status();
+}
+
+function finishLogin(nick, token, deviceId, encKey) {
+	acc = { nick, token, deviceId, encKey, kinds: {} };
+	info.pending = null;
 	persist();
 	info.error = '';
 	info.last = 0;
 	soon(500);
+	startApprovals();
+}
+
+// Опрос сервера, пока вход ждёт подтверждения: токен приходит один раз, отказ и просрочка сообщаются ошибкой
+async function waitApproval(p) {
+	try {
+		while (info.pending === p && Date.now() < p.expires + 3000) {
+			await new Promise((resolve) => setTimeout(resolve, WAIT_STEP));
+			if (info.pending !== p) return;
+			const s = await request('POST', '/api/account/login-status', { nick: p.nick, request: p.request });
+			if (s.status === 'approved' && s.token) return finishLogin(s.nick || p.nick, s.token, p.deviceId, p.encKey);
+			if (s.status === 'denied') throw new Error('Вход отклонён на другом устройстве');
+			if (s.status === 'expired') break;
+		}
+		if (info.pending === p) throw new Error('Вход не подтвердили вовремя, попробуй ещё раз');
+	} catch (e) {
+		if (info.pending === p) {
+			info.pending = null;
+			info.error = String((e && e.message) || e);
+		}
+	}
+}
+
+function cancelLogin() {
+	info.pending = null;
+	info.error = '';
 	return status();
 }
 
@@ -163,6 +206,9 @@ async function logout() {
 	info.error = '';
 	info.last = 0;
 	info.remoteTabs = [];
+	info.twoFactor = false;
+	info.approvals = [];
+	stopApprovals();
 	return status();
 }
 
@@ -184,7 +230,54 @@ function writeImportedAccount(a) {
 // Устройства аккаунта (входы через сайт не считаются)
 async function devices() {
 	if (!acc) throw new Error('Сначала войди в аккаунт');
-	return (await request('GET', '/api/account/devices', null, acc.token)).devices;
+	const r = await request('GET', '/api/account/devices', null, acc.token);
+	info.twoFactor = r.twoFactor === true;
+	return r.devices;
+}
+
+// Подтверждение входа на новом устройстве: включается и выключается на вошедшем устройстве
+async function setTwoFactor(enabled) {
+	if (!acc) throw new Error('Сначала войди в аккаунт');
+	const r = await request('POST', '/api/account/twofactor', { enabled: enabled === true }, acc.token);
+	info.twoFactor = r.twoFactor === true;
+	if (info.twoFactor) startApprovals();
+	return status();
+}
+
+// Входы на других устройствах, которые ждут «да» здесь (опрос только при включённом подтверждении)
+async function pollApprovals() {
+	if (!acc || !info.twoFactor) return;
+	try {
+		const r = await request('GET', '/api/account/approvals', null, acc.token);
+		const list = Array.isArray(r.approvals) ? r.approvals : [];
+		const fresh = list.filter((a) => !info.approvals.some((x) => x.id === a.id));
+		info.approvals = list;
+		if (fresh.length) onApprovals(fresh);
+	} catch (e) {
+		if (e.status === 401) {
+			acc = null; // сессия закончилась
+			persist();
+			stopApprovals();
+		}
+	}
+}
+
+function startApprovals() {
+	if (approvalTimer || !acc) return;
+	approvalTimer = setInterval(() => pollApprovals(), APPROVALS_EVERY);
+	approvalTimer.unref();
+}
+
+function stopApprovals() {
+	clearInterval(approvalTimer);
+	approvalTimer = null;
+}
+
+async function approve(id, allow) {
+	if (!acc) throw new Error('Сначала войди в аккаунт');
+	await request('POST', '/api/account/approve', { id: String(id), allow: allow === true }, acc.token);
+	info.approvals = info.approvals.filter((a) => a.id !== String(id));
+	return status();
 }
 
 async function removeDevice(id) {
@@ -298,6 +391,14 @@ async function run() {
 				acc.claim = false;
 				persist();
 			}
+			const was = info.twoFactor;
+			try {
+				await devices();
+			} catch (e) {
+				if (e.status === 401) throw e; // старый сервер без этого адреса: подтверждение просто не используется
+			}
+			// узнаём, включено ли подтверждение входа (его могли включить на другом устройстве)
+			if (info.twoFactor && !was) startApprovals();
 			for (const kind of KINDS) {
 				if (!deps.settings()[FLAG[kind]]) continue;
 				if (kind === 'passwords') await syncPasswords();
@@ -336,13 +437,15 @@ function soon(ms = 5000) {
 }
 
 function status() {
-	return { logged: !!acc, nick: acc ? acc.nick : '', last: info.last, error: info.error, busy: !!busy, passwords: info.passwords };
+	return { logged: !!acc, nick: acc ? acc.nick : '', last: info.last, error: info.error, busy: !!busy, passwords: info.passwords, twoFactor: !!acc && info.twoFactor, approvals: acc ? info.approvals : [], pending: info.pending ? { nick: info.pending.nick, code: info.pending.code, expires: info.pending.expires } : null };
 }
 
 // d: { store, vault, spaces: { get, apply }, tabs: { get }, settings: () => настройки, off: () => безопасный режим }
 function init(d) {
 	deps = d;
+	if (typeof d.onApprovals === 'function') onApprovals = d.onApprovals;
 	load();
+	if (acc) startApprovals();
 	d.store.onChange((kind) => {
 		if (kind === 'bookmarks' || kind === 'settings' || kind === 'spaces' || kind === 'all') soon();
 	});
@@ -351,4 +454,4 @@ function init(d) {
 	soon(15000);
 }
 
-module.exports = { exportAccount, writeImportedAccount, init, status, register, login, logout, run, soon, derive, hashOf, devices, removeDevice, touchTabs, remoteTabs };
+module.exports = { cancelLogin, setTwoFactor, approve, siteUrl: url, exportAccount, writeImportedAccount, init, status, register, login, logout, run, soon, derive, hashOf, devices, removeDevice, touchTabs, remoteTabs };

@@ -118,7 +118,8 @@
 		node.data = en;
 	}
 	function attrs(el) {
-		if (skipped(el)) return;
+		// У поля ввода TEXTAREA текст внутри — значение (его не трогаем), а подсказка в placeholder переводится как у остальных полей
+		if (el.tagName === 'TEXTAREA' ? el.getAttribute('translate') === 'no' || skipped(el.parentNode) : skipped(el)) return;
 		for (const a of ATTRS) {
 			const v = el.getAttribute(a);
 			if (!v || !CY.test(v)) continue;

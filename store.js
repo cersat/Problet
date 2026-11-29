@@ -159,6 +159,7 @@ const BTN_OPTIONS = {
 	downloads: { highlight: [false, 'bool'], count: [false, 'bool'] },
 	reload: { hard: [false, 'bool'] },
 	newtab: { incognito: [false, 'bool'] },
+	chars: { names: [false, 'bool'] },
 };
 // strict: при сохранении из настроек кривое значение — ошибка, при чтении файла — значение по умолчанию
 function cleanBtnOptions(raw, strict) {
@@ -306,7 +307,6 @@ const SETTING_DEFAULTS = {
 	autoRestart: false,
 	pwOffer: true,
 	pwFill: true,
-	charNames: false, // в таблице символов при наведении показывать название символа вместо кода Unicode
 	pwGenerate: true, // на форме создания аккаунта предлагать сгенерированный пароль
 	loginTemplates: [],
 	pwLock: '15',
@@ -349,7 +349,7 @@ const SETTING_DEFAULTS = {
 	bmBackupKeep: '10', // сколько последних копий хранить
 	hotkeys: {}, // только изменённые: { действие: 'Ctrl+Shift+X' }, пустая строка — клавиша отключена
 };
-const BOOL_SETTINGS = ['pageTranslate', 'showUrlInTabs', 'showTabIcons', 'settingsAsTab', 'darkTheme', 'cacheIcons', 'cachePages', 'cacheImages', 'cacheFonts', 'cacheMedia', 'cacheScripts', 'askDownload', 'saveHistory', 'adblock', 'adblockYoutube', 'adblockStub', 'hideCookieBanners', 'calcSuggest', 'searchSuggest', 'dnt', 'autoUpdate', 'updateFaster', 'autoRestart', 'pwOffer', 'pwFill', 'pwGenerate', 'charNames', 'urlSuggest', 'incognitoAsk', 'bmOnlyIcons', 'bookmarksBar', 'tabsTwoRows', 'spacesPopup', 'spacesMerged', 'noDuplicateTabs', 'freezeStart', 'freezeSpaces', 'freezeDiscard', 'warnInsecure', 'hideSystem', 'bmNewTab', 'engineSuggest', 'topSites', 'ntTitle', 'ntSearch', 'ntBookmarks', 'ntRecent', 'notepadDefault', 'welcomeDone', 'syncBookmarks', 'syncSettings', 'syncPasswords', 'syncSpaces', 'syncTabs'];
+const BOOL_SETTINGS = ['pageTranslate', 'showUrlInTabs', 'showTabIcons', 'settingsAsTab', 'darkTheme', 'cacheIcons', 'cachePages', 'cacheImages', 'cacheFonts', 'cacheMedia', 'cacheScripts', 'askDownload', 'saveHistory', 'adblock', 'adblockYoutube', 'adblockStub', 'hideCookieBanners', 'calcSuggest', 'searchSuggest', 'dnt', 'autoUpdate', 'updateFaster', 'autoRestart', 'pwOffer', 'pwFill', 'pwGenerate', 'urlSuggest', 'incognitoAsk', 'bmOnlyIcons', 'bookmarksBar', 'tabsTwoRows', 'spacesPopup', 'spacesMerged', 'noDuplicateTabs', 'freezeStart', 'freezeSpaces', 'freezeDiscard', 'warnInsecure', 'hideSystem', 'bmNewTab', 'engineSuggest', 'topSites', 'ntTitle', 'ntSearch', 'ntBookmarks', 'ntRecent', 'notepadDefault', 'welcomeDone', 'syncBookmarks', 'syncSettings', 'syncPasswords', 'syncSpaces', 'syncTabs'];
 const ENUM_SETTINGS = {
 	startup: ['newtab', 'url', 'session'],
 	tabOverflow: ['shrink', 'scroll'],
@@ -551,7 +551,10 @@ function sanitizeSettings(raw) {
 	}
 	out.loginTemplates = cleanLogins(r.loginTemplates);
 	out.btnMemory = cleanMemory(r.btnMemory);
-	out.btnOptions = cleanBtnOptions(r.btnOptions, false);
+	// Прежняя общая настройка «названия символов» теперь у кнопки таблицы символов
+	const rawOpts = r.btnOptions && typeof r.btnOptions === 'object' && !Array.isArray(r.btnOptions) ? r.btnOptions : {};
+	const oldNames = r.charNames === true && !(rawOpts.chars && rawOpts.chars.names !== undefined);
+	out.btnOptions = cleanBtnOptions(oldNames ? { ...rawOpts, chars: { ...(rawOpts.chars || {}), names: true } } : rawOpts, false);
 	out.darkSites = cleanHosts(r.darkSites);
 	out.ntBmHidden = cleanIdList(r.ntBmHidden);
 	out.ntRecentCount = cleanCount(r.ntRecentCount, out.ntRecentCount);

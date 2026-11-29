@@ -38,7 +38,7 @@ const remember = (key, v) => {
 };
 let charNames = false;
 problet.getSettings().then((s) => {
-	if (s && s.settings && s.settings.charNames) {
+	if (s && s.settings && s.settings.btnOptions && s.settings.btnOptions.chars && s.settings.btnOptions.chars.names) {
 		charNames = true;
 		render();
 	}

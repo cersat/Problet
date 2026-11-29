@@ -1117,6 +1117,19 @@ dialog textarea { display: block; width: 100%; margin-top: 5px; padding: 8px; bo
 .inline-form.sync-fields { flex-direction: column; align-items: stretch; width: 260px; max-width: 100%; }
 .inline-form.sync-fields input { width: 100%; box-sizing: border-box; }
 
+/* Форма обращения в поддержку */
+.support-form { display: flex; flex-direction: column; gap: 12px; max-width: 680px; padding: 4px 0 12px; }
+.support-form label { display: block; color: var(--muted); font-size: 13px; }
+.support-form label.check { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 14px; }
+.support-form input[type="text"], .support-form select, .support-form textarea { display: block; width: 100%; margin-top: 5px; padding: 8px; box-sizing: border-box; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--control); color: var(--text-strong); font: 14px/1.4 inherit; user-select: text; }
+.support-form textarea { resize: vertical; }
+.support-fields { display: flex; flex-direction: column; gap: 12px; }
+.support-note { margin: -4px 0 0; color: var(--muted); font-size: 12px; }
+.support-msg { min-height: 1.3em; margin: 0; color: var(--muted); }
+.support-msg.bad { color: var(--danger); }
+.support-msg.ok { color: var(--text-strong); }
+.support-msg a { color: var(--accent); }
+
 /* Списки в разделе «Закладки»: копии и битые закладки */
 .bm-list { display: flex; flex-direction: column; }
 .bm-list:empty { display: none; }

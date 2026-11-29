@@ -50,11 +50,25 @@
 				<div class="setting">
 					<span class="inline-form"><button id="sync-login">Войти в аккаунт</button><button id="sync-register">Создать аккаунт</button></span>
 				</div>
+				<div class="setting hidden" id="sync-pending">
+					<div class="what">Ждём подтверждения входа<small id="sync-pending-text"></small></div>
+					<button id="sync-cancel">Отмена</button>
+				</div>
 			</div>
 			<div id="sync-in" class="hidden">
 				<div class="setting">
 					<div class="what">Аккаунт: <b id="sync-name"></b><small id="sync-state"></small><small id="sync-pw"></small></div>
 					<span class="inline-form"><button id="sync-now">Синхронизировать сейчас</button><button id="sync-logout">Выйти из аккаунта</button></span>
+				</div>
+				<div class="setting">
+					<div class="what">Подтверждать вход на новом устройстве<small>Когда кто-то входит в аккаунт на другом устройстве или на сайте, вход нужно подтвердить здесь: придёт окно с кодом, который должен совпасть с кодом на новом устройстве. Если в аккаунте не останется ни одного устройства Problet, подтверждать будет некому, и вход пройдёт по одному паролю</small></div>
+					<label class="switch"><input type="checkbox" id="sync-2fa"><span></span></label>
+				</div>
+				<div id="sync-approvals-box" class="hidden">
+					<div class="setting">
+						<div class="what">Входы, которые ждут подтверждения<small>Сверь код с тем, что показан на входящем устройстве. Если вход не твой, отклони его и смени пароль аккаунта</small></div>
+					</div>
+					<ul id="sync-approvals" class="sync-list"></ul>
 				</div>
 				<div class="setting">
 					<div class="what">Синхронизировать закладки<small>Закладки и папки. Удаление и переименование тоже переносятся: при расхождении побеждает более свежее изменение. При первой синхронизации закладки с обоих устройств объединяются</small></div>
@@ -297,10 +311,6 @@
 			<div class="what plist-title">Порядок сверху вниз<small>Панели над окном вкладки идут над страницей, под ним — под страницей</small></div>
 			<div id="panel-order" class="plist"></div>
 			<h3>Кнопки</h3>
-			<div class="setting">
-				<div class="what">Показывать названия символов вместо Unicode-кода<small>В таблице символов при наведении на символ показывается его название (например, «Евро» или «Улыбающееся лицо»), а не код вроде U+20AC. Для редких знаков название английское.</small></div>
-				<label class="switch"><input type="checkbox" data-setting="charNames"><span></span></label>
-			</div>
 			<div class="what plist-title"><small>Для каждой кнопки можно выбрать панель или скрыть её, стрелками меняется порядок на панели. Серые строки — адресная строка, вкладки и закладки: они стоят на своих панелях и служат точкой отсчёта</small></div>
 			<div class="plist-actions"><button id="cb-add">Добавить свою кнопку</button></div>
 			<div id="btn-lists"></div>
@@ -652,6 +662,54 @@
 				<button id="ext-store">Установить</button>
 			</div>
 			<div id="ext-list"></div>
+		</section>
+
+		<section id="support">
+			<h2>Поддержка</h2>
+			<div class="setting">
+				<div class="what">Написать разработчику<small>Ошибку или идею Problet отправит на сервер, а он создаст обращение (issue) в репозитории проекта на GitHub: его смогут прочитать все. Не пиши в нём пароли и личные данные</small></div>
+			</div>
+			<form id="support-form" class="support-form">
+				<label>Что отправляешь
+					<select id="sp-kind"><option value="bug">Сообщение об ошибке</option><option value="idea">Идею или предложение</option></select>
+				</label>
+				<label>Заголовок
+					<input id="sp-title" type="text" maxlength="100" autocomplete="off" spellcheck="true" placeholder="Коротко: в чём дело">
+				</label>
+				<div data-sp="bug" class="support-fields">
+					<label>Что произошло
+						<textarea id="sp-what" rows="4" maxlength="4000" placeholder="Опиши ошибку своими словами. Текст ошибки очень помогает"></textarea>
+					</label>
+					<label>Как повторить
+						<textarea id="sp-steps" rows="4" maxlength="3000" placeholder="1. Открыть …&#10;2. Нажать …&#10;3. Увидеть …"></textarea>
+					</label>
+					<label>Что должно было произойти
+						<textarea id="sp-expected" rows="2" maxlength="2000"></textarea>
+					</label>
+					<label>Дополнительно
+						<textarea id="sp-extra" rows="2" maxlength="2000" placeholder="Сайт, на котором это случилось, включённые настройки, расширения"></textarea>
+					</label>
+				</div>
+				<div data-sp="idea" class="support-fields hidden">
+					<label>Что добавить
+						<textarea id="sp-idea" rows="4" maxlength="4000" placeholder="Как это должно выглядеть и работать"></textarea>
+					</label>
+					<label>Зачем это нужно
+						<textarea id="sp-why" rows="3" maxlength="2000" placeholder="Какую задачу это решает"></textarea>
+					</label>
+					<label>Как это сделано в других браузерах
+						<textarea id="sp-others" rows="3" maxlength="2000" placeholder="Если есть пример в Chrome, Firefox или другом браузере"></textarea>
+					</label>
+				</div>
+				<label class="check"><input id="sp-attach" type="checkbox" checked> Приложить версию Problet, поток обновлений и систему</label>
+				<p class="support-note" id="sp-attach-note"></p>
+				<div class="buttons"><button type="submit" id="sp-send" class="primary">Отправить</button></div>
+				<p id="sp-msg" class="support-msg"></p>
+			</form>
+			<div class="setting">
+				<div class="what">Все обращения<small>Ошибки и идеи, которые уже отправлены, можно посмотреть и дополнить на GitHub</small></div>
+				<button id="sp-open">Открыть на GitHub</button>
+			</div>
 		</section>
 
 		<p id="status" class="status"></p>

@@ -124,6 +124,7 @@ function log(...parts) {
 // Неожиданная ошибка в главном процессе не должна ронять браузер: пишем её в журнал и работаем дальше (окно с ошибкой показывает boot.js)
 const errorwin = require('./errorwin');
 const sync = require('./sync');
+const support = require('./support');
 const permissions = require('./permissions');
 const backup = require('./backup');
 const uninstall = require('./uninstall');
@@ -3791,11 +3792,41 @@ handle('adblock:stats', () => ({ session: adblock.blockedCount(), total: store.b
 handle('update:state', () => updater.getState());
 handle('update:check', () => updater.check());
 
+// Вход на другом устройстве ждёт подтверждения здесь: окно с кодом, который должен совпасть с кодом на новом устройстве
+const approvalQueue = [];
+const approvalSeen = new Set();
+let approvalOpen = false;
+function showApprovals(list) {
+	for (const a of list) {
+		if (approvalSeen.has(a.id)) continue;
+		approvalSeen.add(a.id);
+		approvalQueue.push(a);
+	}
+	nextApproval();
+}
+async function nextApproval() {
+	if (approvalOpen || !approvalQueue.length || !win || win.isDestroyed()) return;
+	approvalOpen = true;
+	const a = approvalQueue.shift();
+	try {
+		const where = a.site ? 'сайт аккаунта' : String(a.name || 'новое устройство').slice(0, 80);
+		const r = await dialog.showMessageBox(win, { type: 'question', title: 'Вход в аккаунт Problet', message: 'Кто-то входит в твой аккаунт Problet', detail: 'Откуда: ' + where + '\nКод входа: ' + a.code + '\n\nПодтверди, только если это ты и код совпадает с кодом на новом устройстве. Если это не ты, отклони вход и смени пароль аккаунта.', buttons: ['Подтвердить', 'Отклонить'], defaultId: 1, cancelId: 1, noLink: true });
+		await sync.approve(a.id, r.response === 0).catch(() => {}); // вход уже подтвердили или отклонили на другом устройстве, либо он просрочен
+	} finally {
+		approvalOpen = false;
+		nextApproval();
+	}
+}
+
 // Аккаунт Problet и синхронизация
 handle('sync:status', () => sync.status());
 handle('sync:register', (nick, pass, repeat) => sync.register(String(nick), String(pass), String(repeat)));
 handle('sync:login', (nick, pass) => sync.login(String(nick), String(pass)));
 handle('sync:logout', () => sync.logout());
+handle('sync:cancel-login', () => sync.cancelLogin());
+handle('sync:two-factor', (on) => sync.setTwoFactor(on === true));
+handle('sync:approve', (id, allow) => sync.approve(String(id), allow === true));
+handle('support:send', (data) => support.send(data, settings().updateChannel));
 handle('perms:get', () => ({ ...permState(), types: permissions.TYPES }));
 handle('perms:set-default', (type, value) => {
 	store.setPermissionDefault(String(type), String(value));
@@ -5385,7 +5416,7 @@ app.whenReady().then(() => {
 	setTimeout(backupIfDue, 30000);
 	setInterval(backupIfDue, 3600000);
 	updater.setChannel(settings().updateChannel);
-	if (!headless.enabled) sync.init({ store, vault, settings, off: () => safeMode, spaces: { get: syncedSpacesGet, apply: syncedSpacesApply }, tabs: { get: syncedTabsGet } });
+	if (!headless.enabled) sync.init({ store, vault, settings, off: () => safeMode, spaces: { get: syncedSpacesGet, apply: syncedSpacesApply }, tabs: { get: syncedTabsGet }, onApprovals: showApprovals });
 	if (!headless.enabled) updater.schedule(() => ({ every: settings().updateEvery, enabled: settings().autoUpdate, restart: settings().autoRestart, faster: settings().updateFaster, off: safeMode }));
 });
 function startHeadless() {

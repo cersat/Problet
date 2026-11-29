@@ -5,6 +5,8 @@ function start() {
 	const accounts = new Map(); // ник в нижнем регистре -> { nick, auth, tokens: Map токен -> { name, deviceId, site, last } }
 	const store = new Map(); // ник/вид -> { rev, time, data }
 	const calls = [];
+	const pending = new Map(); // запрос -> { nick, name, os, code, state, auth }
+	const issues = [];
 	const server = http.createServer((req, res) => {
 		const chunks = [];
 		req.on('data', (c) => chunks.push(c));
@@ -19,7 +21,7 @@ function start() {
 			} catch (e) { /* пустое тело */ }
 			const url = new URL(req.url, 'http://x');
 			calls.push(req.method + ' ' + url.pathname);
-			const m = /^\/api\/account\/(register|login|logout|devices|device|device-remove|transfer)$/.exec(url.pathname);
+			const m = /^\/api\/account\/(register|login|logout|devices|device|device-remove|transfer|login-status|approvals|approve|twofactor)$/.exec(url.pathname);
 			if (m && m[1] === 'register') {
 				if (accounts.has(String(body.nick).toLowerCase())) return send(409, { error: 'Такой никнейм уже занят' });
 				const a = { nick: body.nick, auth: body.auth, tokens: new Map() };
@@ -28,9 +30,31 @@ function start() {
 				accounts.set(body.nick.toLowerCase(), a);
 				return send(201, { token, nick: a.nick });
 			}
+			if (url.pathname === '/api/support') {
+				if (!body.title || String(body.title).length < 5) return send(400, { error: 'Заголовок: не короче 5 символов' });
+				issues.push(body);
+				return send(201, { number: issues.length, url: 'https://github.com/cersat/Problet/issues/' + issues.length });
+			}
+			if (m && m[1] === 'login-status') {
+				const r = pending.get(String(body.request));
+				if (!r || r.nick !== String(body.nick).toLowerCase()) return send(200, { status: 'expired' });
+				if (r.state === 'pending') return send(200, { status: 'pending' });
+				pending.delete(String(body.request));
+				if (r.state === 'denied') return send(200, { status: 'denied' });
+				const a = accounts.get(r.nick);
+				const token = 'tok' + 'p'.repeat(20) + a.tokens.size;
+				a.tokens.set(token, { name: r.name, deviceId: r.deviceId, os: r.os, site: false, last: Date.now() });
+				return send(200, { status: 'approved', token, nick: a.nick });
+			}
 			if (m && m[1] === 'login') {
 				const a = accounts.get(String(body.nick).toLowerCase());
 				if (!a || a.auth !== body.auth) return send(401, { error: 'Неверный никнейм или пароль' });
+				if (a.twoFactor && [...a.tokens.values()].some((d) => !d.site)) {
+					const request = 'req' + 'r'.repeat(20) + pending.size;
+					const code = String(1000 + pending.size);
+					pending.set(request, { nick: a.nick.toLowerCase(), name: body.device || '', deviceId: body.deviceId || '', os: body.os || '', code, state: 'pending' });
+					return send(202, { pending: true, request, code, expires: Date.now() + 300000 });
+				}
 				const token = 'tok' + 'y'.repeat(20) + a.tokens.size;
 				a.tokens.set(token, { name: body.device || '', deviceId: body.deviceId || '', os: body.os || '', site: body.site === true, last: Date.now() });
 				return send(200, { token, nick: a.nick });
@@ -42,7 +66,18 @@ function start() {
 				a.tokens.delete(token);
 				return send(200, { ok: true });
 			}
-			if (m && m[1] === 'devices') return send(200, { devices: [...a.tokens].filter(([, d]) => !d.site).map(([t, d]) => ({ id: t.slice(-12), deviceId: d.deviceId, os: d.os || '', name: d.name, created: d.last, last: d.last, current: t === token })) });
+			if (m && m[1] === 'twofactor') {
+				a.twoFactor = body.enabled === true;
+				return send(200, { twoFactor: a.twoFactor });
+			}
+			if (m && m[1] === 'approvals') return send(200, { approvals: [...pending].filter(([, r]) => r.nick === a.nick.toLowerCase() && r.state === 'pending').map(([id, r]) => ({ id: id.slice(-12), name: r.name, os: r.os, site: false, created: Date.now(), code: r.code })) });
+			if (m && m[1] === 'approve') {
+				const e = [...pending].find(([id]) => id.slice(-12) === body.id);
+				if (!e || e[1].state !== 'pending') return send(404, { error: 'Нет такого входа' });
+				e[1].state = body.allow ? 'approved' : 'denied';
+				return send(200, { ok: true });
+			}
+			if (m && m[1] === 'devices') return send(200, { twoFactor: !!a.twoFactor, devices: [...a.tokens].filter(([, d]) => !d.site).map(([t, d]) => ({ id: t.slice(-12), deviceId: d.deviceId, os: d.os || '', name: d.name, created: d.last, last: d.last, current: t === token })) });
 			if (m && m[1] === 'device') {
 				Object.assign(a.tokens.get(token), { name: body.device, deviceId: body.deviceId, os: body.os || '' });
 				return send(200, { ok: true });
@@ -72,6 +107,8 @@ function start() {
 	return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({
 		url: 'http://127.0.0.1:' + server.address().port + '/',
 		calls,
+		issues,
+		pending,
 		stored: (nick, kind) => store.get(nick.toLowerCase() + '/' + kind),
 		close: () => server.close(),
 	})));
