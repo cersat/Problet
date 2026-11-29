@@ -90,6 +90,29 @@ module.exports = {
 		await b2.go('problet://notepad/', 1200);
 		const again = await b2.fe(`d.getElementById('editor').innerHTML`);
 		t.check('свой лист переживает перезапуск', /a<i>b<\/i>/.test(again), again);
+		await b2.quit();
+		// Кнопка «Открыть» в блокноте: выбранный файл открывается в нём же
+		const b5 = await t.browser({ keep: true, env: { ...t.env, PROBLET_TEST_NOTEPAD_OPEN: code } });
+		await b5.go('problet://notepad/', 1200);
+		t.check('в блокноте есть кнопка «Открыть»', await b5.fe(`!!d.getElementById('open')`));
+		await b5.fe(`d.getElementById('open').click()`);
+		await t.sleep(1500);
+		const st5 = await b5.st();
+		t.check('«Открыть» переходит к выбранному файлу', !!st5.src && st5.src.includes('/notepad/') && decodeURIComponent(st5.src).includes(code.replace(/\\/g, '/')), st5);
+		await b5.quit();
+		// Файл, переданный из системы при запуске (двойной щелчок, «Открыть с помощью»), тоже идёт в блокнот; html остаётся страницей
+		const page = path.join(tmp, 'страница.html');
+		fs.writeFileSync(page, '<p id="x">страница</p>');
+		const b3 = await t.browser({ keep: true, args: [md] });
+		await t.sleep(1500);
+		const st3 = await b3.st();
+		t.check('файл из системы открывается в блокноте', !!st3.src && st3.src.includes('/notepad/') && decodeURIComponent(st3.src).includes(md.replace(/\\/g, '/')), st3);
+		await b3.quit();
+		const b4 = await t.browser({ keep: true, args: [page] });
+		await t.sleep(1500);
+		const st4 = await b4.st();
+		t.check('html из системы открывается как страница, а не в блокноте', st4.addr.startsWith('file://') && !st4.virtual, st4);
+		await b4.quit();
 		t.check('в консоли нет ошибок', b.errors.length === 0 && b2.errors.length === 0, [...b.errors, ...b2.errors].slice(0, 5));
 		fs.rmSync(tmp, { recursive: true, force: true });
 	},

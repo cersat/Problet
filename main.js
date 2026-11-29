@@ -1671,6 +1671,17 @@ function openInternal(name) {
 	navigate(url);
 }
 
+// Файл, который система передала браузеру (двойной щелчок, «Открыть с помощью»): текстовый открывается в блокноте, если это включено.
+// Страницы html открываются как страницы: Problet — браузер по умолчанию для них
+function externalFileUrl(url) {
+	if (!settings().notepadDefault || !/^file:/i.test(url)) return url;
+	try {
+		const p = fileURLToPath(url);
+		if (NOTEPAD_FILES.test(p) && !/\.(html?|xhtml)$/i.test(p)) return 'problet://notepad/?f=' + encodeURIComponent(p);
+	} catch (e) { /* не файл на диске: остаётся как есть */ }
+	return url;
+}
+
 let startingUp = false;
 function openStartupTabs() {
 	fs.rmSync(path.join(app.getPath('userData'), 'frozen'), { recursive: true, force: true }); // файлы выгруженных вкладок живут только до перезапуска
@@ -1698,7 +1709,7 @@ function openStartupTabs() {
 		const r = resolveInput(arg, true);
 		if (r) {
 			if (r.search) store.addSearch(r.search);
-			list.push({ url: r.url });
+			list.push({ url: externalFileUrl(r.url) });
 			active = list.length - 1;
 		}
 	}
@@ -4011,6 +4022,7 @@ filesHandle('files:launch', async (p, how) => {
 	return 'tab';
 });
 const NOTEPAD_FILES = /\.(txt|md|pmd|html?|xhtml|json|xml|csv|tsv|css|js|mjs|ts|py|c|h|cpp|hpp|java|rs|go|sh|ya?ml|toml|ini|conf|cfg|log)$/i;
+const NOTEPAD_EXT = ['txt', 'md', 'pmd', 'html', 'htm', 'xhtml', 'json', 'xml', 'csv', 'tsv', 'css', 'js', 'mjs', 'ts', 'py', 'c', 'h', 'cpp', 'hpp', 'java', 'rs', 'go', 'sh', 'yaml', 'yml', 'toml', 'ini', 'conf', 'cfg', 'log'];
 const BROWSER_VIEWABLE = /\.(html?|xhtml|svg|png|jpe?g|gif|webp|avif|bmp|ico|pdf|txt|md|log|json|xml|csv|tsv|css|js|mjs|ts|py|c|h|cpp|hpp|java|rs|go|sh|ya?ml|toml|ini|conf|cfg|mp4|webm|ogg|ogv|mp3|wav|flac|m4a|opus)$/i;
 // Стандартный проводник системы
 handle('files-default:get', async () => ({ on: await fm.isDefault(), platform: process.platform }));
@@ -4052,6 +4064,12 @@ handle('notepad:write', (p, text) => {
 	return { ok: true };
 });
 
+// «Открыть» в блокноте: выбор текстового файла
+handle('notepad:open', async () => {
+	if (process.env.PROBLET_TEST_NOTEPAD_OPEN) return process.env.PROBLET_TEST_NOTEPAD_OPEN;
+	const r = await dialog.showOpenDialog(win, { title: 'Открыть файл', properties: ['openFile'], filters: [{ name: 'Текстовые файлы', extensions: NOTEPAD_EXT }, { name: 'Все файлы', extensions: ['*'] }] });
+	return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
+});
 handle('notepad:image', async () => {
 	const r = await dialog.showOpenDialog(win, { title: 'Картинка', properties: ['openFile'], filters: [{ name: 'Картинки', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'] }] });
 	if (r.canceled || !r.filePaths[0]) return null;
@@ -5369,7 +5387,7 @@ function openIncoming(arg, cwd) {
 	let r = null;
 	if (arg && cwd && !path.isAbsolute(arg) && !/^[a-z][a-z0-9+.-]*:/i.test(arg) && fs.existsSync(path.resolve(cwd, arg))) r = { url: pathToFileURL(path.resolve(cwd, arg)).href };
 	else if (arg) r = resolveInput(arg, true);
-	if (r) createTab(r.url);
+	if (r) createTab(externalFileUrl(r.url));
 }
 app.on('second-instance', (_e, argv, cwd) => openIncoming(argv.slice(app.isPackaged ? 1 : 2).find((x) => !x.startsWith('-')), cwd));
 // macOS передаёт ссылки и файлы не аргументами, а событиями

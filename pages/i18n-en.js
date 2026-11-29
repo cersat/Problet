@@ -75,6 +75,7 @@
 		['Добавить кастомную иконку', 'Add a custom icon'],
 		['Удалить закладку', 'Delete bookmark'],
 		['Открыть', 'Open'],
+		["Файлы вроде txt, md, json и кода, открытые из проводника Problet или переданные браузеру системой («Открыть с помощью», двойной щелчок), будут открываться в блокноте. Страницы html, открытые из системы, остаются страницами", "Files such as txt, md, json and code opened from the Problet file manager or passed to the browser by the system (\"Open with\", double click) will open in the notepad. html pages opened from the system stay pages"],
 		['Открыть все в новых вкладках', 'Open all in new tabs'],
 		['Открыть в менеджере закладок', 'Open in bookmark manager'],
 		['Цвет', 'Color'],
@@ -1559,6 +1560,10 @@
 		["Ключи доступа", "Passkeys"],
 		["Вход без пароля (passkeys). Ключи хранятся в этом же зашифрованном хранилище и синхронизируются вместе с паролями. Удаление здесь не удаляет аккаунт на сайте: зайти туда можно будет только другим способом", "Passwordless sign-in (passkeys). The keys are kept in the same encrypted vault and synced together with the passwords. Deleting one here does not delete the account on the site: you will only be able to sign in another way"],
 		["Ключ удалён", "Key deleted"],
+		["Открыть файл (Ctrl+O)", "Open a file (Ctrl+O)"],
+		["Открыть файл", "Open file"],
+		["Текстовые файлы", "Text files"],
+		["Все файлы", "All files"],
 	];
 	if (typeof module !== 'undefined' && module.exports) module.exports = PAIRS;
 	else root.PROBLET_EN = PAIRS;

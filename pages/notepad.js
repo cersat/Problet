@@ -161,6 +161,18 @@ async function save() {
 	}
 }
 $('save').addEventListener('click', save);
+// Открыть другой файл: несохранённое в текущем сначала записывается, потом блокнот переходит на выбранный
+async function openFile() {
+	try {
+		const p = await problet.notepadOpen();
+		if (!p) return;
+		if (dirty) await save();
+		location.href = 'problet://notepad/?f=' + encodeURIComponent(p);
+	} catch (e) {
+		state(String((e && e.message) || e).replace(/^Error invoking remote method '[^']*': (Error: )?/, ''), true);
+	}
+}
+$('open').addEventListener('click', openFile);
 ed.addEventListener('input', () => {
 	dirty = true;
 	state('Не сохранено');
@@ -171,6 +183,10 @@ addEventListener('keydown', (ev) => {
 	if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 's') {
 		ev.preventDefault();
 		save();
+	}
+	if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'o') {
+		ev.preventDefault();
+		openFile();
 	}
 });
 // Tab в тексте и коде вставляет табуляцию, а не уводит фокус
