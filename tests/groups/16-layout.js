@@ -25,6 +25,18 @@ module.exports = {
 			ds = await set({ tabsAlign: a });
 			t.check('выравнивание кнопок на панели вкладок: ' + a, ds.tabsAlign === a, ds);
 		}
+		// Вкладки сбоку в два слоя: видны все, а не две первые
+		for (const n of ['/a', '/b', '/find', '/a?2', '/b?2']) await b.newTab(t.server.base + n, 600);
+		await b.newTab('problet://settings/', 1200);
+		await b.fe(`w.problet.setSettings({ tabsScale: 2 })`);
+		await set({ tabsPos: 'left', tabsTwoRows: true });
+		const sideTwo = await t.waitFor(async () => {
+			const r = await b.tb.ev(`(() => { const box = document.getElementById('tabs').getBoundingClientRect(); const tabs = [...document.querySelectorAll('#tabs .tab')]; const seen = tabs.filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.right <= box.right + 1 && r.left >= box.left - 1 && r.bottom <= box.bottom + 1; }); return { all: tabs.length, seen: seen.length, cols: new Set(tabs.map((el) => Math.round(el.getBoundingClientRect().left))).size }; })()`);
+			return r.all >= 6 && r.seen === r.all && r;
+		}, 5000);
+		t.check('вкладки сбоку в два слоя: видны все вкладки в два столбца', !!sideTwo && sideTwo.cols === 2, sideTwo);
+		await set({ tabsTwoRows: false, tabsPos: 'row' });
+		await b.fe(`w.problet.setSettings({ tabsScale: 1 })`);
 		// Кнопка «История» переезжает на панель закладок
 		const layout = (await b.fe(`w.problet.getSettings()`)).settings.btnLayout;
 		const L = JSON.parse(JSON.stringify(layout));
