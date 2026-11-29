@@ -497,8 +497,9 @@ function panelPlan() {
 	const at = order.indexOf('page');
 	const before = order.slice(0, at);
 	const after = order.slice(at + 1);
-	// Кнопки окна на панели вкладок живут в самой верхней полосе: если панель вкладок не первая сверху или стоит сбоку, для них есть отдельная узкая полоса
-	const strip = s.btnLayout.tabs.includes('winctl') && (!!side || before[0] !== 'tabs');
+	// Кнопки окна на панели вкладок живут в самой верхней полосе: если панель вкладок не первая сверху, для них есть отдельная узкая полоса.
+	// Боковая панель вкладок — это и есть их панель: кнопки остаются на ней столбцом, без лишней полосы
+	const strip = s.btnLayout.tabs.includes('winctl') && !side && before[0] !== 'tabs';
 	const sidebar = s.sidebar === 'left' || s.sidebar === 'right' ? s.sidebar : '';
 	return { side, sidebar, before, after, strip };
 }
