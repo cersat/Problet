@@ -1344,6 +1344,8 @@
 		['Блокнот (Ctrl+Alt+N)', 'Notepad (Ctrl+Alt+N)'],
 		['Разделить экран (две страницы рядом)', 'Split the screen (two pages side by side)'],
 		['Открывать текстовые файлы в блокноте Problet', 'Open text files in the Problet notepad'],
+		['Показывать названия символов вместо Unicode-кода', 'Show character names instead of Unicode codes'],
+		['В таблице символов при наведении на символ показывается его название (например, «Евро» или «Улыбающееся лицо»), а не код вроде U+20AC. Для редких знаков название английское.', 'In the character table, hovering a character shows its name (for example, "Euro" or "Grinning face") instead of a code like U+20AC. Rare characters have English names only.'],
 		['Файлы вроде txt, md, html, json и кода, открытые из проводника Problet, будут открываться в блокноте', 'Files such as txt, md, html, json and code opened from the Problet explorer will open in the notepad'],
 		['Мой блокнот', 'My notepad'],
 		['Редактор', 'Editor'],

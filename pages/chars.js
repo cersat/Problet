@@ -36,6 +36,13 @@ const remember = (key, v) => {
 		localStorage.setItem(key, v);
 	} catch (e) { /* не запомнится */ }
 };
+let charNames = false;
+problet.getSettings().then((s) => {
+	if (s && s.settings && s.settings.charNames) {
+		charNames = true;
+		render();
+	}
+}).catch(() => {});
 let mode = remembered('chars-mode', 'symbols') === 'emoji' ? 'emoji' : 'symbols';
 const current = { emoji: Object.keys(EMOJI)[0], symbols: Object.keys(SYMBOLS)[0] };
 for (const m of Object.keys(MODES)) {
@@ -75,7 +82,8 @@ function render() {
 	for (const ch of sets[current[mode]].split(' ')) {
 		const b = document.createElement('button');
 		b.textContent = ch;
-		b.title = [...ch].filter((c) => c !== '\u200d' && c !== '\ufe0f').map((c) => 'U+' + c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')).join(' ');
+		const names = CHAR_NAMES[document.documentElement.dataset.lang === 'en' ? 'en' : 'ru'];
+		b.title = charNames && names[ch] ? names[ch] : [...ch].filter((c) => c !== '\u200d' && c !== '\ufe0f').map((c) => 'U+' + c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')).join(' ');
 		b.addEventListener('click', () => problet.charPick(ch));
 		grid.append(b);
 	}

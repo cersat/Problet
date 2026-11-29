@@ -30,7 +30,7 @@ module.exports = {
 		// Эмодзи в коде запрещены (только SVG); проверяем исходники программы, не документацию и не тесты
 		const emoji = /[\u{1F000}-\u{1FAFF}]|\uFE0F/u; // картинки-эмодзи; простые текстовые знаки вроде ☆ и ✓ можно
 		const app = js.filter((f) => !f.includes(path.sep + 'tests' + path.sep) && !f.includes(path.sep + 'tools' + path.sep));
-		const allowed = ['chars.js', 'i18n']; // таблица символов и словари: там символы — это данные
+		const allowed = ['chars.js', 'charnames.js', 'i18n']; // таблица символов и словари: там символы — это данные
 		const withEmoji = app.filter((f) => !allowed.some((a) => f.includes(a)) && emoji.test(fs.readFileSync(f, 'utf8'))).map((f) => path.relative(root, f));
 		t.check('в коде нет эмодзи', withEmoji.length === 0, withEmoji);
 

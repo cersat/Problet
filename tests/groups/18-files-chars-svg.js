@@ -41,6 +41,14 @@ module.exports = {
 		t.check('таблица символов открывается', s.virtual && /chars/.test(s.src || ''), s);
 		const cats = await b.fe(`d.body.innerText.length`);
 		t.check('в таблице есть символы', cats > 200, cats);
+		// Подсказка по умолчанию — код Unicode, с настройкой — название
+		const euro = await b.fe(`(() => { d.querySelector('#cats button:nth-child(2)').click(); return [...d.querySelectorAll('#grid button')].map((x) => x.textContent + '|' + x.title).filter((x) => x[0] === '€')[0]; })()`);
+		t.check('по умолчанию при наведении виден код Unicode', /U\+20AC/.test(euro || ''), euro);
+		await b.fe(`w.problet.setSettings({ charNames: true })`);
+		await b.go('problet://chars/', 1500).catch(() => {});
+		const named = await b.fe(`(async () => { await new Promise((r) => setTimeout(r, 500)); d.querySelector('#cats button:nth-child(2)').click(); return [...d.querySelectorAll('#grid button')].map((x) => x.textContent + '|' + x.title).filter((x) => x[0] === '€')[0]; })()`);
+		t.check('с настройкой при наведении виден название, а не код', /Евро/i.test(named || '') && !/U\+/.test(named || ''), named);
+		await b.fe(`w.problet.setSettings({ charNames: false })`);
 		t.check('без ошибок в консоли', b.errors.length === 0, b.errors.slice(0, 5));
 	},
 };
