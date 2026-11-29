@@ -37,6 +37,17 @@ module.exports = {
 		t.check('вкладки сбоку в два слоя: видны все вкладки в два столбца', !!sideTwo && sideTwo.cols === 2, sideTwo);
 		await set({ tabsTwoRows: false, tabsPos: 'row' });
 		await b.fe(`w.problet.setSettings({ tabsScale: 1 })`);
+		// Кнопка пространств на панели закладок при вкладках сбоку не вытесняет закладки
+		await b.go('problet://settings/', 800);
+		await b.fe(`w.problet.addBookmark({ url: ${JSON.stringify(t.server.base + '/a')}, title: 'Закладка для ширины' })`);
+		const layout0 = (await b.fe(`w.problet.getSettings()`)).settings.btnLayout;
+		const spLayout = JSON.parse(JSON.stringify(layout0));
+		for (const k of Object.keys(spLayout)) spLayout[k] = spLayout[k].filter((x) => x !== 'spaces');
+		spLayout.bmbar.unshift('spaces');
+		await set({ btnLayout: spLayout, tabsPos: 'left' });
+		const spW = await t.waitFor(() => b.tb.ev(`(() => { const sp = document.querySelector('#bmbar .spaces'); const bm = document.querySelector('#bmbar .bm'); if (!sp || !bm) return null; return { sp: Math.round(sp.getBoundingClientRect().width), bm: Math.round(bm.getBoundingClientRect().width) }; })()`), 5000);
+		t.check('кнопка пространств на панели закладок при вкладках сбоку не растягивается, закладки видны', !!spW && spW.sp < 300 && spW.bm > 30, spW);
+		await set({ btnLayout: layout0, tabsPos: 'row' });
 		// Кнопка «История» переезжает на панель закладок
 		const layout = (await b.fe(`w.problet.getSettings()`)).settings.btnLayout;
 		const L = JSON.parse(JSON.stringify(layout));
