@@ -132,6 +132,8 @@ if (location.protocol === 'problet:' && !isToolbar) {
 		pwAdd: (item) => call('pw:add', item),
 		pwUpdate: (id, patch) => call('pw:update', id, patch),
 		pwRemove: (id) => call('pw:remove', id),
+		passkeyList: () => call('passkey:list'),
+		passkeyRemove: (id) => call('passkey:remove', id),
 		pwReveal: (id) => call('pw:reveal', id),
 		pwChangeMaster: (oldMaster, newMaster) => call('pw:change-master', oldMaster, newMaster),
 		pwFillOptions: () => call('pw:fill-options'),
@@ -276,34 +278,86 @@ if (location.protocol === 'problet:' && !isToolbar) {
 	document.addEventListener('auxclick', openFile);
 }
 
-// Ключи доступа (WebAuthn) в Electron не работают: запрос ждёт окна системы, которого нет, и сайт зависает.
-// Говорим сайтам сразу, что такого способа входа нет, чтобы они предложили обычный пароль
+// Ключи доступа (WebAuthn): в Electron своего окна и хранилища ключей нет, поэтому Problet сам выступает аутентификатором.
+// Страница вызывает navigator.credentials как обычно, запрос уходит в главный процесс (passkeys.js), ключи лежат в хранилище паролей
 if (location.protocol !== 'problet:') {
 	try {
+		contextBridge.exposeInMainWorld('__probletPasskey', (kind, options) => ipcRenderer.invoke('passkey:run', kind, options));
 		webFrame.executeJavaScript('(' + function () {
-			const fail = () => Promise.reject(new DOMException('Ключи доступа в этом браузере недоступны', 'NotAllowedError'));
-			const creds = navigator.credentials;
-			if (creds) {
-				for (const name of ['get', 'create']) {
-					const orig = creds[name] && creds[name].bind(creds);
-					if (!orig) continue;
-					creds[name] = function (options) {
-						if (options && options.publicKey) return fail();
-						return orig(options);
-					};
-				}
-			}
-			// Для сайтов браузер вообще не знает ключей доступа: так они не предлагают этот способ первым
+			const bridge = window.__probletPasskey;
 			try {
-				delete window.PublicKeyCredential;
-			} catch (e) { /* останется отказ выше */ }
-			if (window.PublicKeyCredential) {
-				const no = () => Promise.resolve(false);
-				PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable = no;
-				PublicKeyCredential.isConditionalMediationAvailable = no;
-			}
+				delete window.__probletPasskey;
+			} catch (e) { /* останется доступной */ }
+			const creds = navigator.credentials;
+			if (!creds || !bridge || typeof PublicKeyCredential === 'undefined') return;
+			const toB64 = (buf) => {
+				const bytes = buf instanceof ArrayBuffer ? new Uint8Array(buf) : new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+				let s = '';
+				for (const b of bytes) s += String.fromCharCode(b);
+				return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+			};
+			const fromB64 = (s) => {
+				const t = atob(String(s).replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((String(s).length + 3) % 4));
+				const out = new Uint8Array(t.length);
+				for (let i = 0; i < t.length; i++) out[i] = t.charCodeAt(i);
+				return out.buffer;
+			};
+			const descriptors = (list) => (Array.isArray(list) ? list.map((c) => ({ type: c.type, id: toB64(c.id) })) : undefined);
+			const fail = (r) => new DOMException(r.message, r.error);
+			const credential = (r, attestation) => {
+				const rawId = fromB64(r.id);
+				const response = Object.create(attestation ? AuthenticatorAttestationResponse.prototype : AuthenticatorAssertionResponse.prototype);
+				const own = { clientDataJSON: fromB64(r.clientDataJSON) };
+				if (attestation) {
+					own.attestationObject = fromB64(r.attestationObject);
+					Object.assign(response, { getTransports: () => r.transports.slice(), getAuthenticatorData: () => fromB64(r.authenticatorData), getPublicKey: () => fromB64(r.publicKey), getPublicKeyAlgorithm: () => r.publicKeyAlgorithm });
+				} else {
+					own.authenticatorData = fromB64(r.authenticatorData);
+					own.signature = fromB64(r.signature);
+					own.userHandle = r.userHandle ? fromB64(r.userHandle) : null;
+				}
+				for (const [k, v] of Object.entries(own)) Object.defineProperty(response, k, { value: v, enumerable: true });
+				const cred = Object.create(PublicKeyCredential.prototype);
+				const json = () => {
+					const out = { id: r.id, rawId: r.id, type: 'public-key', authenticatorAttachment: 'platform', clientExtensionResults: {}, response: { clientDataJSON: r.clientDataJSON } };
+					if (attestation) Object.assign(out.response, { attestationObject: r.attestationObject, transports: r.transports, authenticatorData: r.authenticatorData, publicKey: r.publicKey, publicKeyAlgorithm: r.publicKeyAlgorithm });
+					else Object.assign(out.response, { authenticatorData: r.authenticatorData, signature: r.signature, userHandle: r.userHandle || undefined });
+					return out;
+				};
+				Object.defineProperties(cred, {
+					id: { value: r.id, enumerable: true },
+					rawId: { value: rawId, enumerable: true },
+					type: { value: 'public-key', enumerable: true },
+					response: { value: response, enumerable: true },
+					authenticatorAttachment: { value: 'platform', enumerable: true },
+					getClientExtensionResults: { value: () => ({}) },
+					toJSON: { value: json },
+				});
+				return cred;
+			};
+			const origCreate = creds.create.bind(creds);
+			const origGet = creds.get.bind(creds);
+			creds.create = async function (options) {
+				const pk = options && options.publicKey;
+				if (!pk) return origCreate(options);
+				if (options.signal && options.signal.aborted) throw options.signal.reason || new DOMException('Отменено', 'AbortError');
+				const r = await bridge('create', { rp: pk.rp, user: pk.user && { id: toB64(pk.user.id), name: pk.user.name, displayName: pk.user.displayName }, challenge: toB64(pk.challenge), pubKeyCredParams: pk.pubKeyCredParams, excludeCredentials: descriptors(pk.excludeCredentials), authenticatorSelection: pk.authenticatorSelection });
+				if (r.error) throw fail(r);
+				return credential(r.ok, true);
+			};
+			creds.get = async function (options) {
+				const pk = options && options.publicKey;
+				if (!pk) return origGet(options);
+				if (options.signal && options.signal.aborted) throw options.signal.reason || new DOMException('Отменено', 'AbortError');
+				const r = await bridge('get', { rpId: pk.rpId, challenge: toB64(pk.challenge), allowCredentials: descriptors(pk.allowCredentials) });
+				if (r.error) throw fail(r);
+				return credential(r.ok, false);
+			};
+			// Платформенный ключ доступен; подсказка в поле логина (conditional mediation) не поддерживается: сайт покажет обычную кнопку входа
+			PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable = () => Promise.resolve(true);
+			PublicKeyCredential.isConditionalMediationAvailable = () => Promise.resolve(false);
 		}.toString() + ')()');
-	} catch (e) { /* без этого сайт просто может зависнуть */ }
+	} catch (e) { /* без этого сайт просто не увидит ключей доступа */ }
 }
 
 // ---------- Аддоны Problet ----------

@@ -63,6 +63,26 @@ async function refresh() {
 	items = await problet.pwList();
 	renderPending();
 	renderList();
+	await renderKeys();
+}
+
+// Ключи доступа (passkeys): список без закрытых ключей и удаление
+async function renderKeys() {
+	const keys = await problet.passkeyList();
+	$('keys-box').classList.toggle('hidden', !keys.length);
+	const box = $('keys');
+	box.textContent = '';
+	for (const k of keys) {
+		const row = el('div', 'item');
+		const info = el('div', 'info');
+		info.append(el('b', '', k.rpId), el('span', '', k.displayName || k.userName || 'без имени'));
+		row.append(info, btn('Удалить', async () => {
+			await problet.passkeyRemove(k.id);
+			say('Ключ удалён');
+			await refresh();
+		}));
+		box.append(row);
+	}
 }
 
 function renderPending() {

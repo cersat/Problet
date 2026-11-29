@@ -125,6 +125,7 @@ function log(...parts) {
 const errorwin = require('./errorwin');
 const sync = require('./sync');
 const support = require('./support');
+const passkeys = require('./passkeys');
 const permissions = require('./permissions');
 const backup = require('./backup');
 const uninstall = require('./uninstall');
@@ -1837,6 +1838,58 @@ ipcMain.on('pw:submit', (e, data) => {
 		if (!panelOpen) openPanel('pwsave', { x: contentSize()[0] - 12, y: toolbarY() + 4, width: 0, height: panelHeight('toolbar') - uiPx(8) });
 	}
 });
+
+// ---------- Ключи доступа (passkeys) ----------
+
+// Окно подтверждения: номер нажатой кнопки или -1 (отмена). В проверках браузера ответ задаёт PROBLET_TEST_PASSKEY
+async function askPasskey(options) {
+	if (process.env.PROBLET_TEST_PASSKEY) return process.env.PROBLET_TEST_PASSKEY === 'deny' ? -1 : Number(process.env.PROBLET_TEST_PASSKEY) || 0;
+	const r = await dialog.showMessageBox(win, { type: 'question', noLink: true, cancelId: options.buttons.length - 1, ...options });
+	return r.response === options.buttons.length - 1 ? -1 : r.response;
+}
+
+async function passkeyRun(tab, origin, kind, options) {
+	const denied = (msg) => new passkeys.PasskeyError('NotAllowedError', msg);
+	if (!vault.exists() || !vault.isUnlocked()) {
+		const r = await askPasskey({ title: 'Ключ доступа', message: 'Хранилище паролей закрыто', detail: 'Ключи доступа лежат в хранилище паролей. Открой его (нужен мастер-пароль) и повтори вход на сайте.', buttons: ['Открыть хранилище', 'Отмена'] });
+		if (r === 0) openInternal('passwords');
+		throw denied('Хранилище паролей закрыто');
+	}
+	if (kind === 'create') {
+		const req = passkeys.parseCreate(origin, options);
+		if (tab.incognito) throw denied('В окне инкогнито ключи доступа не сохраняются');
+		if (vault.passkeysFor(req.rpId, req.exclude).length) throw new passkeys.PasskeyError('InvalidStateError', 'Ключ для этого аккаунта уже есть');
+		const who = req.displayName || req.userName || 'без имени';
+		if ((await askPasskey({ title: 'Ключ доступа', message: 'Создать ключ доступа для ' + req.rpId + '?', detail: 'Аккаунт: ' + who + (req.userName && req.displayName && req.userName !== req.displayName ? ' (' + req.userName + ')' : '') + '\n\nКлюч будет храниться в зашифрованном хранилище паролей Problet.', buttons: ['Создать', 'Отмена'] })) !== 0) throw denied('Создание ключа отменено');
+		const made = passkeys.create(req);
+		vault.passkeyAdd(made.entry);
+		return made.response;
+	}
+	const req = passkeys.parseGet(origin, options);
+	const list = vault.passkeysFor(req.rpId, req.allow).slice(0, 5);
+	if (!list.length) throw denied('Для этого сайта нет ключей доступа');
+	const name = (k) => k.displayName || k.userName || 'без имени';
+	const pick = await askPasskey(list.length === 1
+		? { title: 'Ключ доступа', message: 'Войти на ' + req.rpId + '?', detail: 'Аккаунт: ' + name(list[0]), buttons: ['Войти', 'Отмена'] }
+		: { title: 'Ключ доступа', message: 'Войти на ' + req.rpId + ': выбери аккаунт', buttons: [...list.map(name), 'Отмена'] });
+	if (pick < 0 || !list[pick]) throw denied('Вход отменён');
+	const done = passkeys.assert(req, list[pick]);
+	vault.passkeyUsed(list[pick].credentialId, done.signCount);
+	return done.response;
+}
+
+ipcMain.handle('passkey:run', async (e, kind, options) => {
+	try {
+		const tab = tabOfSender(e);
+		const origin = frameOrigin(e);
+		if (!tab || !origin || (kind !== 'create' && kind !== 'get')) throw new passkeys.PasskeyError('NotAllowedError', 'Ключи доступа доступны только на странице вкладки');
+		return { ok: await passkeyRun(tab, origin, kind, options) };
+	} catch (err) {
+		return { error: err.passkey || 'NotAllowedError', message: String(err.message || err).slice(0, 200) };
+	}
+});
+handle('passkey:list', () => vault.passkeyList());
+handle('passkey:remove', (id) => vault.passkeyRemove(String(id)));
 
 handle('pw:offer-current', () => {
 	const tab = activeTab();

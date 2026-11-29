@@ -362,7 +362,7 @@ async function syncTabs() {
 	}
 }
 
-const canon = (list) => list.map((e) => ({ origin: e.origin, username: e.username, password: e.password, updated: e.updated })).sort((a, b) => (a.origin + '\n' + a.username).localeCompare(b.origin + '\n' + b.username));
+const canon = (list) => list.map((e) => (e.passkey === true ? { passkey: e.credentialId, signCount: e.signCount || 0 } : { origin: e.origin, username: e.username, password: e.password, updated: e.updated })).sort((a, b) => String(a.passkey || a.origin + '\n' + a.username).localeCompare(String(b.passkey || b.origin + '\n' + b.username)));
 
 // Пароли: слияние. Пока хранилище закрыто, ничего не делаем
 async function syncPasswords() {

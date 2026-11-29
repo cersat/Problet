@@ -15,6 +15,7 @@ let key = null; // ключ в памяти, пока хранилище отк�
 let kdf = null;
 let salt = null;
 let items = [];
+let passkeys = []; // ключи доступа (passkeys): закрытые ключи ES256 вместе с сайтом и пользователем
 let lockMs = 0;
 let lockTimer = null;
 let onLock = () => {};
@@ -48,7 +49,7 @@ function isUnlocked() {
 function save() {
 	const iv = crypto.randomBytes(12);
 	const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
-	const data = Buffer.concat([cipher.update(JSON.stringify(items), 'utf8'), cipher.final()]);
+	const data = Buffer.concat([cipher.update(JSON.stringify(passkeys.length ? { v: 2, items, passkeys } : items), 'utf8'), cipher.final()]); // без ключей доступа формат прежний: старые версии читают файл как раньше
 	const out = { v: 1, kdf, salt: salt.toString('base64'), iv: iv.toString('base64'), tag: cipher.getAuthTag().toString('base64'), data: data.toString('base64') };
 	const tmp = file + '.tmp';
 	fs.writeFileSync(tmp, JSON.stringify(out), { mode: 0o600 });
@@ -72,6 +73,7 @@ function lock() {
 	if (key) key.fill(0);
 	key = null;
 	items = [];
+	passkeys = [];
 	if (lockTimer) clearTimeout(lockTimer);
 	lockTimer = null;
 	if (was) onLock();
@@ -88,6 +90,7 @@ function create(master) {
 	salt = crypto.randomBytes(16);
 	key = deriveKey(master, salt, kdf);
 	items = [];
+	passkeys = [];
 	save();
 	touch();
 }
@@ -105,7 +108,8 @@ function unlock(master) {
 		d.setAuthTag(Buffer.from(raw.tag, 'base64'));
 		const plain = Buffer.concat([d.update(Buffer.from(raw.data, 'base64')), d.final()]).toString('utf8');
 		const list = JSON.parse(plain);
-		items = Array.isArray(list) ? list : [];
+		items = Array.isArray(list) ? list : list && Array.isArray(list.items) ? list.items : [];
+		passkeys = list && !Array.isArray(list) && Array.isArray(list.passkeys) ? list.passkeys : [];
 		kdf = params;
 		salt = s;
 		key = k;
@@ -233,11 +237,32 @@ function hasLogin(origin, username) {
 
 // Слияние с записями из аккаунта: новые добавляются, у совпавших по сайту и логину побеждает более свежая. Удалённое не возвращается и не удаляется:
 // пароль никогда не пропадает из-за синхронизации. Возвращает true, если хранилище изменилось
+// Ключ из аккаунта: новый добавляется, у совпавшего берётся более свежий (счётчик входов не уменьшается). Удалённое не возвращается и не удаляется
+function mergePasskey(raw) {
+	const f = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
+	const entry = { credentialId: f(raw.credentialId, 200), rpId: f(raw.rpId, 300), rpName: f(raw.rpName, 200), userId: f(raw.userId, 200), userName: f(raw.userName, 300), displayName: f(raw.displayName, 300), key: f(raw.key, 400), signCount: Number.isFinite(raw.signCount) ? raw.signCount : 0, created: Number.isFinite(raw.created) ? raw.created : Date.now(), updated: Number.isFinite(raw.updated) ? raw.updated : Date.now() };
+	if (!entry.credentialId || !entry.rpId || !entry.key) return false;
+	const same = passkeys.find((k) => k.credentialId === entry.credentialId);
+	if (same) {
+		const count = Math.max(same.signCount || 0, entry.signCount);
+		if (count === same.signCount) return false;
+		same.signCount = count;
+		return true;
+	}
+	if (passkeys.length >= PASSKEY_LIMIT) return false;
+	passkeys.push(entry);
+	return true;
+}
+
 function merge(incoming) {
 	need(true);
 	let changed = false;
 	for (const raw of Array.isArray(incoming) ? incoming : []) {
 		if (!raw || typeof raw !== 'object') continue;
+		if (raw.passkey === true) {
+			if (mergePasskey(raw)) changed = true;
+			continue;
+		}
 		const origin = str(raw.origin, 300);
 		const username = str(raw.username, 300);
 		const password = str(raw.password, 1000);
@@ -259,10 +284,53 @@ function merge(incoming) {
 	return changed;
 }
 
+// ---------- Ключи доступа ----------
+
+const PASSKEY_LIMIT = 1000;
+// Без закрытого ключа: список для страницы управления
+const passkeyView = (k) => ({ id: k.credentialId, rpId: k.rpId, rpName: k.rpName, userName: k.userName, displayName: k.displayName, created: k.created, updated: k.updated });
+
+function passkeyList() {
+	need();
+	return passkeys.map(passkeyView).sort((a, b) => a.rpId.localeCompare(b.rpId) || a.userName.localeCompare(b.userName));
+}
+
+// Ключи сайта; ids — разрешённые страницей идентификаторы (пусто — любые)
+function passkeysFor(rpId, ids = []) {
+	need();
+	return passkeys.filter((k) => k.rpId === rpId && (!ids.length || ids.includes(k.credentialId))).sort((a, b) => b.updated - a.updated).map((k) => ({ ...k }));
+}
+
+// Для одного пользователя сайта ключ один: новый заменяет старый
+function passkeyAdd(entry) {
+	need();
+	const same = passkeys.findIndex((k) => k.rpId === entry.rpId && k.userId === entry.userId);
+	if (same >= 0) passkeys.splice(same, 1);
+	else if (passkeys.length >= PASSKEY_LIMIT) throw new Error('Слишком много ключей доступа');
+	passkeys.push({ ...entry });
+	save();
+	return passkeyView(entry);
+}
+
+function passkeyUsed(credentialId, signCount) {
+	need();
+	const k = passkeys.find((x) => x.credentialId === credentialId);
+	if (!k) return;
+	k.signCount = Math.max(k.signCount || 0, signCount);
+	k.updated = Date.now();
+	save();
+}
+
+function passkeyRemove(id) {
+	need();
+	passkeys = passkeys.filter((k) => k.credentialId !== id);
+	save();
+}
+
 // Записи с паролями для синхронизации (не продлевает время до автоблокировки)
 function snapshot() {
 	need(true);
-	return items.map((e) => ({ ...e }));
+	return [...items.map((e) => ({ ...e })), ...passkeys.map((k) => ({ ...k, passkey: true }))];
 }
 
-module.exports = { snapshot, merge, verify, all, init, exists, isUnlocked, create, unlock, lock, setAutoLock, changeMaster, list, add, update, remove, reveal, forOrigin, has, hasLogin, MIN_MASTER };
+module.exports = { passkeyList, passkeysFor, passkeyAdd, passkeyUsed, passkeyRemove, snapshot, merge, verify, all, init, exists, isUnlocked, create, unlock, lock, setAutoLock, changeMaster, list, add, update, remove, reveal, forOrigin, has, hasLogin, MIN_MASTER };

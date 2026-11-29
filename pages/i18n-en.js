@@ -1547,6 +1547,18 @@
 		["Заголовок: не короче 5 символов", "Title: at least 5 characters"],
 		["Опиши подробнее: не короче 10 символов", "Describe it in more detail: at least 10 characters"],
 		["Сервер ответил {}", "The server answered {}"],
+		["Ключ доступа", "Passkey"],
+		["Ключи доступа лежат в хранилище паролей. Открой его (нужен мастер-пароль) и повтори вход на сайте.", "Passkeys are kept in the password vault. Unlock it (the master password is needed) and try signing in on the site again."],
+		["Открыть хранилище", "Open the vault"],
+		["Создать ключ доступа для {}?", "Create a passkey for {}?"],
+		["Аккаунт: {}", "Account: {}"],
+		["Ключ будет храниться в зашифрованном хранилище паролей Problet.", "The key will be kept in the encrypted Problet password vault."],
+		["без имени", "unnamed"],
+		["Войти на {}?", "Sign in to {}?"],
+		["Войти на {}: выбери аккаунт", "Sign in to {}: choose an account"],
+		["Ключи доступа", "Passkeys"],
+		["Вход без пароля (passkeys). Ключи хранятся в этом же зашифрованном хранилище и синхронизируются вместе с паролями. Удаление здесь не удаляет аккаунт на сайте: зайти туда можно будет только другим способом", "Passwordless sign-in (passkeys). The keys are kept in the same encrypted vault and synced together with the passwords. Deleting one here does not delete the account on the site: you will only be able to sign in another way"],
+		["Ключ удалён", "Key deleted"],
 	];
 	if (typeof module !== 'undefined' && module.exports) module.exports = PAIRS;
 	else root.PROBLET_EN = PAIRS;
