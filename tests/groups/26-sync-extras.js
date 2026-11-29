@@ -41,8 +41,10 @@ module.exports = {
 			const devs = await ap(`syncDevices()`);
 			t.check('в списке два устройства, одно текущее', devs.length === 2 && devs.filter((d) => d.current).length === 1, devs);
 			t.check('у устройства есть имя с названием системы', devs.every((d) => /Linux|Windows|macOS/.test(d.name)), devs);
+			t.check('сервер знает систему устройства', devs.every((d) => ['windows', 'macos', 'linux'].includes(d.os)), devs);
 			const ui = await a.fe(`(async () => { d.querySelector('#cats button:nth-child(2)').click(); await new Promise((r) => setTimeout(r, 6500)); return [...d.querySelectorAll('#sync-devices li')].map((l) => l.textContent); })()`);
 			t.check('страница настроек показывает устройства', ui.length === 2 && ui.some((x) => /это устройство/.test(x)), ui);
+			t.check('у каждого устройства есть метка системы', ui.every((x) => /^(Windows|macOS|Linux)/.test(x)), ui);
 
 			// Пространства: инкогнито и локальное
 			await ap(`setSettings({ syncSpaces: true, syncTabs: true, spacesMerged: true })`);

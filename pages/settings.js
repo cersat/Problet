@@ -1281,7 +1281,22 @@ async function renderDevices() {
 		const li = document.createElement('li');
 		const name = document.createElement('span');
 		name.className = 'nm';
-		name.textContent = d.name + (d.current ? ' (это устройство)' : '');
+		// Система показывается отдельной меткой; у старых входов её нет, тогда берём из начала названия («Linux · имя»)
+		const OS = { windows: 'Windows', macos: 'macOS', linux: 'Linux' };
+		let os = OS[d.os] || '';
+		let title = d.name;
+		const lead = /^(Windows|macOS|Linux) · /.exec(title);
+		if (lead) {
+			os = os || lead[1];
+			title = title.slice(lead[0].length);
+		}
+		if (os) {
+			const tag = document.createElement('span');
+			tag.className = 'os-tag';
+			tag.textContent = os;
+			name.append(tag);
+		}
+		name.append(title + (d.current ? ' (это устройство)' : ''));
 		const when = document.createElement('small');
 		when.textContent = 'Был в сети: ' + ago(d.last);
 		li.append(name, when);

@@ -24,7 +24,7 @@ function start() {
 				if (accounts.has(String(body.nick).toLowerCase())) return send(409, { error: 'Такой никнейм уже занят' });
 				const a = { nick: body.nick, auth: body.auth, tokens: new Map() };
 				const token = 'tok' + 'x'.repeat(20) + accounts.size;
-				a.tokens.set(token, { name: body.device || '', deviceId: body.deviceId || '', site: body.site === true, last: Date.now() });
+				a.tokens.set(token, { name: body.device || '', deviceId: body.deviceId || '', os: body.os || '', site: body.site === true, last: Date.now() });
 				accounts.set(body.nick.toLowerCase(), a);
 				return send(201, { token, nick: a.nick });
 			}
@@ -32,7 +32,7 @@ function start() {
 				const a = accounts.get(String(body.nick).toLowerCase());
 				if (!a || a.auth !== body.auth) return send(401, { error: 'Неверный никнейм или пароль' });
 				const token = 'tok' + 'y'.repeat(20) + a.tokens.size;
-				a.tokens.set(token, { name: body.device || '', deviceId: body.deviceId || '', site: body.site === true, last: Date.now() });
+				a.tokens.set(token, { name: body.device || '', deviceId: body.deviceId || '', os: body.os || '', site: body.site === true, last: Date.now() });
 				return send(200, { token, nick: a.nick });
 			}
 			const a = accounts.get(String(req.headers['x-nick'] || '').toLowerCase());
@@ -42,9 +42,9 @@ function start() {
 				a.tokens.delete(token);
 				return send(200, { ok: true });
 			}
-			if (m && m[1] === 'devices') return send(200, { devices: [...a.tokens].filter(([, d]) => !d.site).map(([t, d]) => ({ id: t.slice(-12), deviceId: d.deviceId, name: d.name, created: d.last, last: d.last, current: t === token })) });
+			if (m && m[1] === 'devices') return send(200, { devices: [...a.tokens].filter(([, d]) => !d.site).map(([t, d]) => ({ id: t.slice(-12), deviceId: d.deviceId, os: d.os || '', name: d.name, created: d.last, last: d.last, current: t === token })) });
 			if (m && m[1] === 'device') {
-				Object.assign(a.tokens.get(token), { name: body.device, deviceId: body.deviceId });
+				Object.assign(a.tokens.get(token), { name: body.device, deviceId: body.deviceId, os: body.os || '' });
 				return send(200, { ok: true });
 			}
 			if (m && m[1] === 'transfer') {

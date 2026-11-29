@@ -29,6 +29,7 @@ const file = () => path.join(app.getPath('userData'), 'sync.json');
 
 const newDeviceId = () => crypto.randomBytes(8).toString('hex');
 // Имя устройства в списке устройств аккаунта: система и имя компьютера
+const deviceOs = () => ({ win32: 'windows', darwin: 'macos', linux: 'linux' }[process.platform] || '');
 const deviceName = () => ({ win32: 'Windows', darwin: 'macOS', linux: 'Linux' }[process.platform] || process.platform) + ' · ' + String(os.hostname()).slice(0, 40);
 
 // ---------- Хранение ----------
@@ -131,7 +132,7 @@ function checkCreds(nick, password) {
 async function enter(kind, nick, password) {
 	const { auth, encKey } = derive(nick, password);
 	const deviceId = newDeviceId();
-	const r = await request('POST', '/api/account/' + kind, { nick, auth, device: deviceName(), deviceId });
+	const r = await request('POST', '/api/account/' + kind, { nick, auth, device: deviceName(), deviceId, os: deviceOs() });
 	acc = { nick: r.nick || nick, token: r.token, deviceId, encKey, kinds: {} };
 	persist();
 	info.error = '';
@@ -293,7 +294,7 @@ async function run() {
 		await null; // busy должен успеть получить значение до того, как заработает finally
 		try {
 			if (acc.claim) {
-				await request('POST', '/api/account/device', { device: deviceName(), deviceId: acc.deviceId }, acc.token); // вход пришёл из файла экспорта: это устройство теперь отдельное
+				await request('POST', '/api/account/device', { device: deviceName(), deviceId: acc.deviceId, os: deviceOs() }, acc.token); // вход пришёл из файла экспорта: это устройство теперь отдельное
 				acc.claim = false;
 				persist();
 			}

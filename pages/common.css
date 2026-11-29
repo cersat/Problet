@@ -1192,6 +1192,7 @@ button.danger.solid:hover { filter: brightness(1.12); background: var(--danger);
 .sync-list { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; }
 .sync-list li { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: 8px; }
 .sync-list li .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sync-list .os-tag { display: inline-block; margin-right: 8px; padding: 1px 7px; border-radius: 9px; background: var(--accent-soft, rgba(127, 127, 127, .2)); font-size: 11px; vertical-align: 1px; }
 .sync-list small, .sync-list .empty { color: var(--muted); }
 .sync-list .dev-name { margin-top: 8px; font-weight: 600; }
 .sync-list a { display: block; padding: 2px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; text-decoration: none; }
