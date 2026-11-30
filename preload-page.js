@@ -534,6 +534,11 @@ if (location.protocol !== 'problet:' && window === window.top) {
 			const nav = Navigator.prototype;
 			if (id.dnt) def(nav, 'doNotTrack', () => '1');
 			// Сайт может узнать Problet, только если мы не маскируемся под другой браузер
+			if (id.realOs) {
+				try {
+					Object.defineProperty(window, 'probletOS', { value: Object.freeze({ os: id.realOs.os, arch: id.realOs.arch }), configurable: true });
+				} catch (e) { /* ничего */ }
+			}
 			if (id.kind === 'problet') {
 				try {
 					Object.defineProperty(window, 'isProblet', { value: true, configurable: true });

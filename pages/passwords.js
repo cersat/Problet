@@ -69,7 +69,7 @@ async function refresh() {
 // Ключи доступа (passkeys): список без закрытых ключей и удаление
 async function renderKeys() {
 	const keys = await problet.passkeyList();
-	$('keys-box').classList.toggle('hidden', !keys.length);
+	$('keys-empty').classList.toggle('hidden', keys.length > 0);
 	const box = $('keys');
 	box.textContent = '';
 	for (const k of keys) {

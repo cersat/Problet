@@ -272,7 +272,8 @@ const SETTING_DEFAULTS = {
 	cacheDir: '', // папка кеша; пустая — стандартная, меняется после перезапуска
 	askDownload: false,
 	saveHistory: true,
-	adblock: false,
+	adblock: false, // блокировать рекламу
+	blockTrackers: false, // блокировать трекеры
 	adblockYoutube: true,
 	adblockStub: true,
 	hideCookieBanners: false,
@@ -349,7 +350,7 @@ const SETTING_DEFAULTS = {
 	bmBackupKeep: '10', // сколько последних копий хранить
 	hotkeys: {}, // только изменённые: { действие: 'Ctrl+Shift+X' }, пустая строка — клавиша отключена
 };
-const BOOL_SETTINGS = ['pageTranslate', 'showUrlInTabs', 'showTabIcons', 'settingsAsTab', 'darkTheme', 'cacheIcons', 'cachePages', 'cacheImages', 'cacheFonts', 'cacheMedia', 'cacheScripts', 'askDownload', 'saveHistory', 'adblock', 'adblockYoutube', 'adblockStub', 'hideCookieBanners', 'calcSuggest', 'searchSuggest', 'dnt', 'autoUpdate', 'updateFaster', 'autoRestart', 'pwOffer', 'pwFill', 'pwGenerate', 'urlSuggest', 'incognitoAsk', 'bmOnlyIcons', 'bookmarksBar', 'tabsTwoRows', 'spacesPopup', 'spacesMerged', 'noDuplicateTabs', 'freezeStart', 'freezeSpaces', 'freezeDiscard', 'warnInsecure', 'hideSystem', 'bmNewTab', 'engineSuggest', 'topSites', 'ntTitle', 'ntSearch', 'ntBookmarks', 'ntRecent', 'notepadDefault', 'welcomeDone', 'syncBookmarks', 'syncSettings', 'syncPasswords', 'syncSpaces', 'syncTabs'];
+const BOOL_SETTINGS = ['pageTranslate', 'showUrlInTabs', 'showTabIcons', 'settingsAsTab', 'darkTheme', 'cacheIcons', 'cachePages', 'cacheImages', 'cacheFonts', 'cacheMedia', 'cacheScripts', 'askDownload', 'saveHistory', 'adblock', 'blockTrackers', 'adblockYoutube', 'adblockStub', 'hideCookieBanners', 'calcSuggest', 'searchSuggest', 'dnt', 'autoUpdate', 'updateFaster', 'autoRestart', 'pwOffer', 'pwFill', 'pwGenerate', 'urlSuggest', 'incognitoAsk', 'bmOnlyIcons', 'bookmarksBar', 'tabsTwoRows', 'spacesPopup', 'spacesMerged', 'noDuplicateTabs', 'freezeStart', 'freezeSpaces', 'freezeDiscard', 'warnInsecure', 'hideSystem', 'bmNewTab', 'engineSuggest', 'topSites', 'ntTitle', 'ntSearch', 'ntBookmarks', 'ntRecent', 'notepadDefault', 'welcomeDone', 'syncBookmarks', 'syncSettings', 'syncPasswords', 'syncSpaces', 'syncTabs'];
 const ENUM_SETTINGS = {
 	startup: ['newtab', 'url', 'session'],
 	tabOverflow: ['shrink', 'scroll'],
@@ -546,6 +547,7 @@ function sanitizeSettings(raw) {
 	for (const key of BOOL_SETTINGS) {
 		if (typeof r[key] === 'boolean') out[key] = r[key];
 	}
+	if (typeof r.blockTrackers !== 'boolean' && r.adblock === true) out.blockTrackers = true; // раньше один переключатель блокировал и рекламу, и трекеры
 	for (const [key, values] of Object.entries(ENUM_SETTINGS)) {
 		if (values.includes(r[key])) out[key] = r[key];
 	}
@@ -608,20 +610,20 @@ function sanitizeSession(raw) {
 	for (const t of (Array.isArray(r.tabs) ? r.tabs : []).slice(0, 200)) {
 		if (!t || typeof t !== 'object') continue;
 		const url = cleanUrl(t.url);
-		if (url) tabs.push({ url, title: str(t.title, 300), icon: cleanIcon(t.icon), pinned: t.pinned === true, space: str(t.space, 40) || DEFAULT_SPACE });
+		if (url) tabs.push({ url, title: str(t.title, 300), icon: cleanIcon(t.icon), pinned: t.pinned === true, space: str(t.space, 40) });
 	}
 	const active = Math.min(Math.max(0, Math.floor(Number(r.active)) || 0), Math.max(0, tabs.length - 1));
-	// Пространства: всегда есть основное, остальные по порядку
+	// Пространства: хотя бы одно есть всегда (основное можно удалить, если есть другие)
 	const spaces = [];
 	for (const sp of (Array.isArray(r.spaces) ? r.spaces : []).slice(0, SPACES_LIMIT)) {
 		if (!sp || typeof sp !== 'object') continue;
 		const id = str(sp.id, 40);
 		const name = str(sp.name, 40).trim();
-		if (id && name && !spaces.some((x) => x.id === id)) spaces.push({ id, name, ...(id !== DEFAULT_SPACE && sp.incognito === true ? { incognito: true } : {}), ...(id !== DEFAULT_SPACE && sp.local === true ? { local: true } : {}) });
+		if (id && name && !spaces.some((x) => x.id === id)) spaces.push({ id, name, ...(sp.incognito === true ? { incognito: true } : {}), ...(sp.local === true ? { local: true } : {}) });
 	}
-	if (!spaces.some((x) => x.id === DEFAULT_SPACE)) spaces.unshift({ id: DEFAULT_SPACE, name: 'Основное' });
-	for (const t of tabs) if (!spaces.some((x) => x.id === t.space)) t.space = DEFAULT_SPACE;
-	const space = spaces.some((x) => x.id === r.space) ? r.space : DEFAULT_SPACE;
+	if (!spaces.length) spaces.push({ id: DEFAULT_SPACE, name: 'Основное' });
+	for (const t of tabs) if (!spaces.some((x) => x.id === t.space)) t.space = spaces[0].id;
+	const space = spaces.some((x) => x.id === r.space) ? r.space : spaces[0].id;
 	return { tabs, active, spaces, space };
 }
 
@@ -1055,7 +1057,7 @@ function safeOverrides() {
 	return {
 		tabsPos: 'row', tabsScale: 1, tabsTwoRows: false, tabsAlign: 'bottom', panelOrder: [...DEFAULT_ORDER], btnLayout: defaultButtons(),
 		customButtons: [], bmOnlyIcons: false, bookmarksBar: true, spacesPopup: false, hotkeys: {}, uiScale: 100,
-		autoUpdate: false, autoRestart: false, pageTranslate: false, adblock: false, hideCookieBanners: false,
+		autoUpdate: false, autoRestart: false, pageTranslate: false, adblock: false, blockTrackers: false, hideCookieBanners: false,
 	};
 }
 function setSafe(on) {

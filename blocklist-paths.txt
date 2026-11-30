@@ -1,9 +1,9 @@
-# Правила по пути: хост|часть пути. Блокируется запрос к хосту (или его поддомену), путь которого начинается с этой части; с «~» впереди часть может быть в любом месте пути
+# Правила по пути: хост|часть пути[|tracker]; без «tracker» правило относится к рекламе. Блокируется запрос к хосту (или его поддомену), путь которого начинается с этой части; с «~» впереди часть может быть в любом месте пути
 # Meta: пиксель и его конфигурация. Сам домен нужен для входа через Facebook и кнопок, поэтому блокируются только эти пути
-connect.facebook.net|~/fbevents.js
-connect.facebook.net|/signals/
-www.facebook.com|/tr/
-www.facebook.com|/tr?
+connect.facebook.net|~/fbevents.js|tracker
+connect.facebook.net|/signals/|tracker
+www.facebook.com|/tr/|tracker
+www.facebook.com|/tr?|tracker
 # Яндекс: рекламные блоки
 yandex.ru|/ads/
 yandex.ru|/adv/
@@ -18,9 +18,9 @@ www.gstatic.com|/adsense/
 www.youtube.com|/api/stats/ads
 www.youtube.com|/pagead/
 # Пиксели и счётчики на общих доменах: блокируются только эти пути
-s.pinimg.com|/ct/
+s.pinimg.com|/ct/|tracker
 www.redditstatic.com|/ads/
-vk.com|/rtrg
+vk.com|/rtrg|tracker
 # YouTube: рекламные запросы плеера
 www.youtube.com|/get_midroll_info
-www.youtube.com|/ptracking
+www.youtube.com|/ptracking|tracker

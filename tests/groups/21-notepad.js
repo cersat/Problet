@@ -58,12 +58,10 @@ module.exports = {
 		const hv = await b.fe(`(() => { const f = d.querySelector('#view iframe'); return { sandbox: f && f.getAttribute('sandbox'), doc: f && f.srcdoc }; })()`);
 		t.check('html показывается во фрейме без скриптов', hv.sandbox === '' && hv.doc && !/<script|onerror/.test(hv.doc) && hv.doc.includes('Привет'), hv);
 
-		// Код: видимые пробелы и Tab
+		// Код: без кнопок просмотра, Tab вставляет табуляцию
 		await b.go('problet://notepad/?f=' + encodeURIComponent(code), 1200);
-		await b.fe(`d.getElementById('m-view').click()`);
-		const cv = await b.fe(`({ sp: d.querySelectorAll('#view .sp').length, text: d.getElementById('view').textContent })`);
-		t.check('в коде пробелы и табы показаны знаками', cv.sp >= 4 && cv.text.includes('→') && cv.text.includes('·'), cv);
-		await b.fe(`d.getElementById('m-edit').click()`);
+		const cm = await b.fe(`d.getElementById('modes').classList.contains('hidden')`);
+		t.check('у кода и обычного текста нет кнопок «Редактор/Просмотр»', cm === true, cm);
 		await b.fe(`(() => { const e = d.getElementById('editor'); e.focus(); const r = d.createRange(); r.selectNodeContents(e); r.collapse(true); const s = w.getSelection(); s.removeAllRanges(); s.addRange(r); })()`);
 		await b.tb.ev(`1`);
 		await t.sleep(200);
@@ -112,7 +110,18 @@ module.exports = {
 		await t.sleep(1500);
 		const st4 = await b4.st();
 		t.check('html из системы открывается как страница, а не в блокноте', st4.addr.startsWith('file://') && !st4.virtual, st4);
+		await b4.go('problet://settings/', 1200);
+		await b4.fe(`w.problet.setSettings({ notepadDefault: false })`);
+		await t.sleep(500);
 		await b4.quit();
+		// Файл .pmd открывается в блокноте всегда, даже когда «текстовые файлы в блокноте» выключено
+		const pmd = path.join(tmp, 'лист.pmd');
+		fs.writeFileSync(pmd, '<b>лист</b>');
+		const b6 = await t.browser({ keep: true, args: [pmd] });
+		await t.sleep(1500);
+		const st6 = await b6.st();
+		t.check('.pmd из системы открывается в блокноте независимо от настройки', !!st6.src && st6.src.includes('/notepad/') && decodeURIComponent(st6.src).includes(pmd.replace(/\\/g, '/')), st6);
+		await b6.quit();
 		t.check('в консоли нет ошибок', b.errors.length === 0 && b2.errors.length === 0, [...b.errors, ...b2.errors].slice(0, 5));
 		fs.rmSync(tmp, { recursive: true, force: true });
 	},

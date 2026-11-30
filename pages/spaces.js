@@ -58,15 +58,15 @@ function render() {
 				li.append(tag);
 			}
 			li.append(cnt, button('Переименовать', 'Переименовать', () => { editing = s.id; render(); }));
-			if (s.id !== 'main') li.append(button('Настройки', 'Настройки пространства', () => { opened = opened === s.id ? '' : s.id; render(); }));
-			if (s.id !== 'main') li.append(button('Удалить', 'Удалить пространство: вкладки уйдут в «Основное»', () => problet.spacesRemove(s.id).then(load), 'danger'));
+			if (state.spaces.length > 1) li.append(button('Настройки', 'Настройки пространства', () => { opened = opened === s.id ? '' : s.id; render(); }));
+			if (state.spaces.length > 1) li.append(button('Удалить', 'Удалить пространство: вкладки уйдут в соседнее', () => problet.spacesRemove(s.id).then(load), 'danger'));
 			li.addEventListener('click', () => {
 				if (s.id === state.current) return;
 				problet.spacesSwitch(s.id).then(load);
 			});
 		}
 		list.append(li);
-		if (opened === s.id && s.id !== 'main') list.append(options(s));
+		if (opened === s.id && state.spaces.length > 1) list.append(options(s));
 	}
 }
 

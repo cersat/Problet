@@ -15,8 +15,8 @@ module.exports = {
 		t.check('вкладки слева', ds.tabs === 'left', ds);
 		ds = await set({ tabsPos: 'right' });
 		t.check('вкладки справа', ds.tabs === 'right', ds);
-		const wc = await b.tb.ev(`(() => { const w = document.getElementById('winctl'); return { inTabs: document.getElementById('tabbar').contains(w), dir: getComputedStyle(w).flexDirection, strip: document.body.dataset.title }; })()`);
-		t.check('вкладки сбоку: кнопки окна на панели вкладок столбцом, без лишней полосы', wc.inTabs && wc.dir === 'column' && wc.strip === 'off', wc);
+		const wc = await b.tb.ev(`(() => { const w = document.getElementById('winctl'); const r = w.getBoundingClientRect(); return { inTabs: document.getElementById('tabbar').contains(w), dir: getComputedStyle(w).flexDirection, h: r.height, strip: document.body.dataset.title }; })()`);
+		t.check('вкладки сбоку: кнопки окна на панели вкладок в строку, без лишней полосы', wc.inTabs && wc.dir === 'row' && wc.h < 50 && wc.strip === 'off', wc);
 		ds = await set({ tabsPos: 'row' });
 		t.check('вкладки в ряду панелей', ds.tabs === 'top' || ds.tabs === 'bottom', ds);
 		ds = await set({ bookmarksBar: false });

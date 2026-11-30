@@ -76,6 +76,20 @@ module.exports = {
 		await b.fe(`w.problet.spacesRemove(${JSON.stringify(work && work.id)})`);
 		sp = await b.fe(`w.problet.spaces()`);
 		t.check('пространство удаляется', !sp.spaces.some((x) => x.name === 'Работа'), sp.spaces);
+		// Основное пространство такое же, как остальные: его можно настроить и удалить, пока есть другие; последнее удалить нельзя
+		await b.fe(`w.problet.spacesAdd('Запасное')`).catch(() => null);
+		await t.sleep(1000);
+		await b.go('problet://spaces/', 1200);
+		await b.fe(`w.problet.spacesSetFlag('main', 'local', true)`);
+		sp = await b.fe(`w.problet.spaces()`);
+		t.check('основное пространство можно настроить', !!sp.spaces.find((x) => x.id === 'main').local, sp.spaces);
+		await b.fe(`w.problet.spacesSetFlag('main', 'local', false)`);
+		await b.fe(`w.problet.spacesRemove('main')`);
+		sp = await b.fe(`w.problet.spaces()`);
+		t.check('основное пространство можно удалить, если есть другие', !sp.spaces.some((x) => x.id === 'main') && sp.spaces.length === 1, sp.spaces);
+		await b.fe(`w.problet.spacesRemove(${JSON.stringify(sp.spaces[0].id)})`);
+		sp = await b.fe(`w.problet.spaces()`);
+		t.check('последнее пространство удалить нельзя', sp.spaces.length === 1, sp.spaces);
 
 		// Скачивание
 		await b.go(base + '/file.bin', 3000);

@@ -1663,7 +1663,7 @@ function openInternal(name) {
 	if (!INTERNAL_PAGES.has(name)) return;
 	const url = 'problet://' + name;
 	if (name !== 'settings' || settings().settingsAsTab) {
-		const existing = tabs.find((t) => (settings().spacesMerged || t.space === currentSpace) && (t.pendingUrl || t.url).startsWith(url));
+		const existing = tabs.find((t) => (settings().spacesMerged || t.space === currentSpace) && (t.pendingUrl || t.url).startsWith(url) && !(name === 'notepad' && /[?&]f=/.test(t.pendingUrl || t.url))); // блокнот с открытым файлом не считается: нужна страница своего листа
 		if (existing) activateTab(existing.id);
 		else createTab(url);
 		return;
@@ -1674,10 +1674,10 @@ function openInternal(name) {
 // Файл, который система передала браузеру (двойной щелчок, «Открыть с помощью»): текстовый открывается в блокноте, если это включено.
 // Страницы html открываются как страницы: Problet — браузер по умолчанию для них
 function externalFileUrl(url) {
-	if (!settings().notepadDefault || !/^file:/i.test(url)) return url;
+	if (!/^file:/i.test(url)) return url;
 	try {
 		const p = fileURLToPath(url);
-		if (NOTEPAD_FILES.test(p) && !/\.(html?|xhtml)$/i.test(p)) return 'problet://notepad/?f=' + encodeURIComponent(p);
+		if (/\.pmd$/i.test(p) || (settings().notepadDefault && NOTEPAD_FILES.test(p) && !/\.(html?|xhtml)$/i.test(p))) return 'problet://notepad/?f=' + encodeURIComponent(p);
 	} catch (e) { /* не файл на диске: остаётся как есть */ }
 	return url;
 }
@@ -3036,7 +3036,11 @@ ipcMain.on('adblock:youtube', (e) => {
 });
 
 ipcMain.on('identity:get', (e) => {
-	e.returnValue = identity.pagePayload(profileFor((e.senderFrame && e.senderFrame.url) || e.sender.getURL()) || identity.build('problet', app.getVersion(), false, !!settings().hideSystem), settings().dnt);
+	const url = (e.senderFrame && e.senderFrame.url) || e.sender.getURL();
+	const payload = identity.pagePayload(profileFor(url) || identity.build('problet', app.getVersion(), false, !!settings().hideSystem), settings().dnt);
+	// Сайт Problet видит настоящую систему независимо от маскировки и приватности: по ней он предлагает нужный файл для скачивания
+	if (isOwnSite(url)) payload.realOs = { os: process.platform === 'win32' ? 'win' : process.platform === 'darwin' ? 'mac' : 'linux', arch: process.arch };
+	e.returnValue = payload;
 });
 
 // ---------- Тема и применение настроек ----------
@@ -3565,7 +3569,7 @@ function syncedSpacesApply(list, mode) {
 	for (const x of list) {
 		const id = x && typeof x.id === 'string' ? x.id.slice(0, 40) : '';
 		const name = cleanSpaceName(x && x.name);
-		if (id && name && !remote.some((r) => r.id === id) && !spaceFlag(id, 'local')) remote.push({ id, name, ...(id !== store.DEFAULT_SPACE && x.incognito === true ? { incognito: true } : {}) });
+		if (id && name && !remote.some((r) => r.id === id) && !spaceFlag(id, 'local')) remote.push({ id, name, ...(x.incognito === true ? { incognito: true } : {}) });
 	}
 	let next;
 	if (mode === 'merge') {
@@ -3576,19 +3580,18 @@ function syncedSpacesApply(list, mode) {
 		}
 		for (const r of remote) if (!next.some((x) => x.id === r.id) && next.length < store.SPACES_LIMIT) next.push(r);
 	} else {
-		const main = spaces.find((x) => x.id === store.DEFAULT_SPACE) || { id: store.DEFAULT_SPACE, name: 'Основное' };
-		const fromAccount = remote.filter((r) => r.id !== store.DEFAULT_SPACE);
-		next = [main, ...fromAccount, ...spaces.filter((x) => x.local)].slice(0, store.SPACES_LIMIT); // локальные пространства остаются как есть
+		next = [...remote, ...spaces.filter((x) => x.local)].slice(0, store.SPACES_LIMIT); // локальные пространства остаются как есть
+		if (!next.length) next = [spaces.find((x) => x.id === store.DEFAULT_SPACE) || spaces[0] || { id: store.DEFAULT_SPACE, name: 'Основное' }];
 	}
 	const same = next.length === spaces.length && next.every((x, i) => spaces[i].id === x.id && spaces[i].name === x.name && !spaces[i].incognito === !x.incognito && !spaces[i].local === !x.local);
 	if (same) return;
 	const gone = spaces.filter((x) => !next.some((y) => y.id === x.id));
-	for (const t of tabs) if (gone.some((x) => x.id === t.space)) t.space = store.DEFAULT_SPACE;
 	for (const x of gone) delete spaceActive[x.id];
 	spaces = next;
+	for (const t of tabs) if (!spaces.some((x) => x.id === t.space)) t.space = spaces[0].id;
 	if (!spaces.some((x) => x.id === currentSpace)) {
-		currentSpace = store.DEFAULT_SPACE;
-		const list = tabs.filter((t) => t.space === store.DEFAULT_SPACE && !t.hidden);
+		currentSpace = spaces[0].id;
+		const list = tabs.filter((t) => t.space === currentSpace && !t.hidden);
 		if (list.length && !settings().spacesMerged) activateTab(list[list.length - 1].id);
 	}
 	spacesChanged();
@@ -4007,7 +4010,7 @@ filesHandle('files:clip', (mode, paths) => (mode === undefined ? fm.getClip() : 
 // Открыть файл: то, что браузер умеет показать, — во вкладке, остальное — программой системы
 filesHandle('files:launch', async (p, how) => {
 	p = path.resolve(String(p));
-	if (how !== 'system' && settings().notepadDefault && NOTEPAD_FILES.test(p)) {
+	if (how !== 'system' && NOTEPAD_FILES.test(p) && (settings().notepadDefault || /\.pmd$/i.test(p))) {
 		createTab('problet://notepad/?f=' + encodeURIComponent(p), { activate: true });
 		return 'tab';
 	}
@@ -4192,6 +4195,14 @@ ipcMain.handle('page:open-file', (e, url, newTab) => {
 });
 // Главная страница настроек: сайт и документация браузера
 const SITE_URL = 'https://problet.dar-site.uk/';
+const OWN_SITE_ORIGINS = ['https://problet.dar-site.uk'].concat(process.env.PROBLET_TEST_SITE_ORIGIN ? [process.env.PROBLET_TEST_SITE_ORIGIN] : []);
+function isOwnSite(url) {
+	try {
+		return OWN_SITE_ORIGINS.includes(new URL(url).origin);
+	} catch (e) {
+		return false;
+	}
+}
 handle('welcome:done', () => {
 	store.setSettings({ welcomeDone: true });
 	applySettings();
@@ -4262,7 +4273,7 @@ handle('spaces:add', (name) => {
 });
 handle('spaces:set-flag', (id, flag, on) => {
 	const space = spaces.find((x) => x.id === String(id));
-	if (!space || space.id === store.DEFAULT_SPACE || (flag !== 'incognito' && flag !== 'local')) return;
+	if (!space || spaces.length <= 1 || (flag !== 'incognito' && flag !== 'local')) return;
 	if (on) space[flag] = true;
 	else delete space[flag];
 	spacesChanged();
@@ -4276,16 +4287,19 @@ handle('spaces:rename', (id, name) => {
 });
 handle('spaces:remove', (id) => {
 	id = String(id);
-	if (id === store.DEFAULT_SPACE || !spaces.some((x) => x.id === id)) return;
+	if (spaces.length <= 1 || !spaces.some((x) => x.id === id)) return; // последнее пространство удалить нельзя
 	const wasCurrent = currentSpace === id;
-	for (const t of tabs) if (t.space === id) t.space = store.DEFAULT_SPACE; // вкладки удалённого пространства уходят в основное
-	spaces = spaces.filter((x) => x.id !== id);
+	const rest = spaces.filter((x) => x.id !== id);
+	const heir = (rest.find((x) => x.id === store.DEFAULT_SPACE) || rest[0]).id;
+	for (const t of tabs) if (t.space === id) t.space = heir; // вкладки удалённого пространства уходят в основное, а если его нет — в первое из оставшихся
+	spaces = rest;
 	delete spaceActive[id];
-	if (wasCurrent && settings().spacesMerged) currentSpace = store.DEFAULT_SPACE;
+	if (wasCurrent && settings().spacesMerged) currentSpace = heir;
 	else if (wasCurrent) {
 		currentSpace = null;
-		const list = tabs.filter((t) => t.space === store.DEFAULT_SPACE);
-		activateTab(list[list.length - 1].id);
+		const list = tabs.filter((t) => t.space === heir);
+		if (list.length) activateTab(list[list.length - 1].id);
+		else currentSpace = heir;
 	}
 	spacesChanged();
 });
@@ -5492,7 +5506,7 @@ app.whenReady().then(() => {
 	if (!headless.enabled) updater.schedule(() => ({ every: settings().updateEvery, enabled: settings().autoUpdate, restart: settings().autoRestart, faster: settings().updateFaster, off: safeMode }));
 });
 function startHeadless() {
-	if (headless.flag('adblock')) store.setSettings({ adblock: true });
+	if (headless.flag('adblock')) store.setSettings({ adblock: true, blockTrackers: true });
 	adblock.observe(headless.record);
 	win.webContents.once('did-finish-load', () => {
 		setTimeout(() => headless.start({

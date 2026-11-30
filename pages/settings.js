@@ -1150,6 +1150,7 @@ $('hotkeys-reset').addEventListener('click', () => run(async () => {
 }));
 
 $('open-passwords').addEventListener('click', () => run(() => problet.openInNewTab('passwords')));
+$('open-passkeys').addEventListener('click', () => run(() => problet.openInNewTab('passwords')));
 
 
 // ---------- Пространства: инкогнито и локальное ----------
@@ -1158,7 +1159,7 @@ async function renderSpaceFlags() {
 	const box = $('space-flags');
 	const { spaces } = await problet.spaces();
 	box.textContent = '';
-	for (const s of spaces.filter((x) => x.id !== 'main')) {
+	for (const s of spaces.length > 1 ? spaces : []) { // настроить можно, пока пространств больше одного
 		const row = document.createElement('div');
 		row.className = 'setting';
 		const what = document.createElement('div');

@@ -118,18 +118,13 @@ function showView() {
 	const t = getText();
 	view.className = '';
 	view.textContent = '';
-	if (kind === 'pmd') view.innerHTML = t;
-	else if (kind === 'md') view.innerHTML = renderMd(t);
-	else if (kind === 'html') {
+	if (kind === 'md') view.innerHTML = renderMd(t);
+	else {
 		view.className = 'frame';
 		const f = document.createElement('iframe');
 		f.setAttribute('sandbox', '');
 		f.srcdoc = '<meta http-equiv="Content-Security-Policy" content="script-src \'none\'">' + clean(t);
 		view.append(f);
-	} else {
-		view.className = kind;
-		// пробелы и табы показываем знаками, чтобы отступы были видны
-		view.innerHTML = esc(t).replace(/\t/g, '<span class="sp">→\t</span>').replace(/ /g, '<span class="sp">·</span>');
 	}
 }
 
@@ -262,6 +257,7 @@ function buildMarks() {
 	ed.contentEditable = kind === 'pmd' ? 'true' : 'plaintext-only';
 	if (kind === 'code' || kind === 'text') ed.classList.add(kind);
 	buildMarks();
+	$('modes').classList.toggle('hidden', kind !== 'md' && kind !== 'html'); // просмотр есть только у того, что показывается иначе, чем редактируется
 	try {
 		const r = await problet.notepadRead(file);
 		path = r.path;

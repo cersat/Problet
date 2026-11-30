@@ -423,8 +423,12 @@
 		<section>
 			<h2>Приватность и безопасность</h2>
 			<div class="setting">
-				<div class="what">Блокировать рекламу и трекеры<small>Блокируются запросы к известным рекламным и следящим доменам, адреса самих страниц не трогаются</small></div>
+				<div class="what">Блокировать рекламу<small>Блокируются запросы к известным рекламным доменам, адреса самих страниц не трогаются</small></div>
 				<label class="switch"><input type="checkbox" data-setting="adblock"><span></span></label>
+			</div>
+			<div class="setting">
+				<div class="what">Блокировать трекеры<small>Блокируются запросы к известным счётчикам и следящим доменам: сайты не смогут отслеживать тебя между страницами</small></div>
+				<label class="switch"><input type="checkbox" data-setting="blockTrackers"><span></span></label>
 			</div>
 			<div class="setting">
 				<div class="what">Отправлять заглушку вместо заблокированной рекламы<small>Страница получает пустую картинку, скрипт или фрейм и не ломается. Если выключить, запрос просто обрывается</small></div>
@@ -515,6 +519,10 @@
 			<div class="setting">
 				<div class="what">Менеджер паролей<small>Пароли хранятся в зашифрованном виде, ключ получается из мастер-пароля</small></div>
 				<button id="open-passwords">Открыть</button>
+			</div>
+			<div class="setting">
+				<div class="what">Ключи доступа (passkeys)<small>Вход на сайтах без пароля: ключи хранятся в зашифрованном хранилище и синхронизируются вместе с паролями. Список ключей находится в менеджере паролей</small></div>
+				<button id="open-passkeys">Открыть</button>
 			</div>
 			<div class="setting">
 				<div class="what">Предлагать сохранять пароли</div>

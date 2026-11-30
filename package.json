@@ -1,7 +1,7 @@
 {
   "name": "problet",
   "productName": "Problet",
-  "version": "9.6.3",
+  "version": "9.6.4",
   "description": "Problet — минимальный браузер на Electron",
   "main": "boot.js",
   "scripts": {
@@ -32,6 +32,7 @@
       "*.html",
       "*.css",
       "blocklist.txt",
+      "blocklist-trackers.txt",
       "icon.png",
       "icon-beta.png",
       "blocklist-paths.txt",
@@ -53,9 +54,19 @@
       "mimeTypes": [
         "x-scheme-handler/http",
         "x-scheme-handler/https",
-        "text/html"
+        "text/html",
+        "application/x-problet-pmd"
       ]
     },
+    "fileAssociations": [
+      {
+        "ext": "pmd",
+        "name": "Документ блокнота Problet",
+        "description": "Документ блокнота Problet",
+        "mimeType": "application/x-problet-pmd",
+        "role": "Editor"
+      }
+    ],
     "artifactName": "Problet-${version}-${os}-${arch}.${ext}",
     "win": {
       "target": [

@@ -43,7 +43,7 @@ module.exports = {
 
 		await b.go(base + '/папка%20с%20пробелом%2Fи%2Fслэшем?x=1%262');
 		s = await b.st();
-		t.check('красивый адрес: кириллица и пробелы раскодированы, %2F и %26 остались', s.addr.includes('папка с пробелом') && s.addr.includes('%2F') && s.addr.includes('%26'), s.addr);
+		t.check('красивый адрес: кириллица, пробелы и %2F раскодированы, %26 остался', s.addr.includes('папка с пробелом/и/слэшем') && !s.addr.includes('%2F') && s.addr.includes('%26'), s.addr);
 
 		const file = path.join(t.dir, 'локальная страница.html');
 		fs.writeFileSync(file, '<!doctype html><meta charset="utf-8"><title>Файл</title><p>с диска</p>');
@@ -100,5 +100,15 @@ module.exports = {
 		const nt2 = await b.fe(`({ title: !!d.getElementById('title').offsetHeight, form: !!d.getElementById('search-form').offsetHeight })`);
 		t.check('и снова показывает их по включению', nt2.title && nt2.form, nt2);
 		t.check('во внутренних страницах нет ошибок в консоли', b.errors.length === 0, b.errors.slice(0, 5));
+
+		// Свой сайт видит настоящую систему (по ней предлагается файл для скачивания), даже когда включено скрытие метаданных системы
+		const bs = await t.browser({ env: { ...t.env, PROBLET_TEST_SITE_ORIGIN: base }, settings: { hideSystem: true } });
+		await bs.go(base + '/', 1500);
+		const pgs = await bs.page((u) => u === base + '/');
+		const real = await pgs.ev(`JSON.stringify({ own: window.probletOS || null, platform: navigator.platform })`);
+		const want = process.platform === 'win32' ? 'win' : process.platform === 'darwin' ? 'mac' : 'linux';
+		const got = JSON.parse(real);
+		t.check('сайт Problet видит настоящую систему при скрытых метаданных', got.own && got.own.os === want && got.own.arch === process.arch && got.platform === 'Win32', got);
+		await bs.quit();
 	},
 };

@@ -55,10 +55,30 @@ function writeLauncher(appImage, iconSource, home, userData) {
 	fs.writeFileSync(file, [
 		'[Desktop Entry]', 'Type=Application', 'Name=Problet', 'GenericName=Веб-браузер', 'Comment=Браузер Problet',
 		'Exec=' + exec + ' %U', 'Icon=' + icon, 'Terminal=false', 'Categories=Network;WebBrowser;',
-		'MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;', 'StartupWMClass=Problet', '',
+		'MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;' + PMD_MIME + ';', 'StartupWMClass=Problet', '',
 	].join('\n'));
 	fs.chmodSync(file, 0o755);
+	registerPmd(home);
 	return { apps, file };
+}
+
+// Файлы .pmd (свой лист блокнота) всегда открываются в Problet: свой тип файла и Problet как программа по умолчанию для него
+const PMD_MIME = 'application/x-problet-pmd';
+const PMD_XML = '<?xml version="1.0" encoding="UTF-8"?>\n<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">\n\t<mime-type type="' + PMD_MIME + '">\n\t\t<comment>Problet notepad document</comment>\n\t\t<comment xml:lang="ru">Документ блокнота Problet</comment>\n\t\t<glob pattern="*.pmd"/>\n\t</mime-type>\n</mime-info>\n';
+function registerPmd(home) {
+	try {
+		const root = path.join(home, '.local', 'share', 'mime');
+		const xml = path.join(root, 'packages', 'problet-pmd.xml');
+		let same = false;
+		try { same = fs.readFileSync(xml, 'utf8') === PMD_XML; } catch (e) { /* ещё не записан */ }
+		if (!same) {
+			fs.mkdirSync(path.dirname(xml), { recursive: true });
+			fs.writeFileSync(xml, PMD_XML);
+			execFileSync('update-mime-database', [root], { stdio: 'ignore', timeout: 8000 });
+		}
+		const cur = execFileSync('xdg-mime', ['query', 'default', PMD_MIME], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 }).trim();
+		if (cur !== 'problet.desktop') execFileSync('xdg-mime', ['default', 'problet.desktop', PMD_MIME], { stdio: 'ignore', timeout: 5000 });
+	} catch (e) { /* без этих программ ярлык всё равно работает, просто .pmd система откроет сама */ }
 }
 
 // Работающий Problet: записывает свой номер процесса и забирает адреса, которые кладёт в папку ярлык

@@ -1,4 +1,5 @@
-// Блокировщик рекламы и трекеров: запрос отменяется, если его хост (или любой родительский домен) есть в blocklist.txt.
+// Блокировщик рекламы и трекеров: запрос отменяется, если его хост (или любой родительский домен) есть в blocklist.txt (реклама) или blocklist-trackers.txt (трекеры);
+// каждый из двух списков включается своим переключателем.txt.
 // Сам адрес страницы (переход по ссылке) не блокируется, только то, что страница подгружает: скрипты, картинки, фреймы, запросы.
 
 const fs = require('fs');
@@ -9,7 +10,8 @@ const URLS = ['http://*/*', 'https://*/*', 'file:///*'];
 
 let blocked = 0;
 let domains = new Set();
-let pathRules = []; // { host, part }
+let trackers = new Set();
+let pathRules = []; // { host, part, tracker }
 let allowed = new Set(); // домены-исключения: их не блокируем, даже если они есть в списках
 
 function load(dir = __dirname) {
@@ -18,6 +20,11 @@ function load(dir = __dirname) {
 		const d = line.trim().toLowerCase();
 		if (d && !d.startsWith('#')) domains.add(d);
 	}
+	trackers = new Set();
+	for (const line of fs.readFileSync(path.join(dir, 'blocklist-trackers.txt'), 'utf8').split('\n')) {
+		const d = line.trim().toLowerCase();
+		if (d && !d.startsWith('#')) trackers.add(d);
+	}
 	allowed = new Set();
 	for (const line of fs.readFileSync(path.join(dir, 'allowlist.txt'), 'utf8').split('\n')) {
 		const d = line.trim().toLowerCase();
@@ -25,10 +32,10 @@ function load(dir = __dirname) {
 	}
 	pathRules = [];
 	for (const line of fs.readFileSync(path.join(dir, 'blocklist-paths.txt'), 'utf8').split('\n')) {
-		const [host, part] = line.trim().split('|');
-		if (host && part && !host.startsWith('#')) pathRules.push({ host: host.toLowerCase(), part });
+		const [host, part, kind] = line.trim().split('|');
+		if (host && part && !host.startsWith('#')) pathRules.push({ host: host.toLowerCase(), part, tracker: kind === 'tracker' });
 	}
-	return domains.size + pathRules.length;
+	return domains.size + trackers.size + pathRules.length;
 }
 
 function isAllowedHost(host) {
@@ -41,12 +48,14 @@ function isAllowedHost(host) {
 	}
 }
 
-function isBlockedHost(host) {
+// kinds — что блокировать: { ads, trackers }; без него — и то и другое
+const BOTH = { ads: true, trackers: true };
+function isBlockedHost(host, kinds = BOTH) {
 	if (isAllowedHost(host)) return false;
 	let h = String(host).toLowerCase().replace(/\.$/, '');
-	if (/^adservice\.google\.[a-z.]+$/.test(h)) return true; // adservice.google.<любая страна>
+	if (kinds.ads && /^adservice\.google\.[a-z.]+$/.test(h)) return true; // adservice.google.<любая страна>
 	for (;;) {
-		if (domains.has(h)) return true;
+		if ((kinds.ads && domains.has(h)) || (kinds.trackers && trackers.has(h))) return true;
 		const dot = h.indexOf('.');
 		if (dot < 0) return false;
 		h = h.slice(dot + 1);
@@ -68,15 +77,15 @@ function fromYoutube(details) {
 	return false;
 }
 
-function isBlocked(details) {
+function isBlocked(details, kinds = BOTH) {
 	if (details.resourceType === 'mainFrame') return false;
 	try {
 		const u = new URL(details.url);
 		if (isAllowedHost(u.hostname)) return false;
-		if (isBlockedHost(u.hostname)) return true;
+		if (isBlockedHost(u.hostname, kinds)) return true;
 		const host = u.hostname.toLowerCase();
 		const rest = u.pathname + u.search;
-		return pathRules.some((r) => (host === r.host || host.endsWith('.' + r.host)) && (r.part.startsWith('~') ? rest.includes(r.part.slice(1)) : rest.startsWith(r.part)));
+		return pathRules.some((r) => (r.tracker ? kinds.trackers : kinds.ads) && (host === r.host || host.endsWith('.' + r.host)) && (r.part.startsWith('~') ? rest.includes(r.part.slice(1)) : rest.startsWith(r.part)));
 	} catch (e) {
 		return false;
 	}
@@ -241,7 +250,8 @@ function start(session, store) {
 				return;
 			}
 		}
-		const block = s.adblock && details.resourceType !== 'mainFrame' && ((isBlocked(details) && (s.adblockYoutube || !fromYoutube(details))) || isCustomBlocked(details.url, s.customBlock));
+		const kinds = { ads: !!s.adblock, trackers: !!s.blockTrackers };
+		const block = (kinds.ads || kinds.trackers) && details.resourceType !== 'mainFrame' && ((isBlocked(details, kinds) && (s.adblockYoutube || !fromYoutube(details))) || isCustomBlocked(details.url, s.customBlock));
 		let host = '';
 		try {
 			host = new URL(details.url).hostname;
