@@ -4,6 +4,7 @@ const http = require('http');
 const page = (title, body) => '<!doctype html><html><head><meta charset="utf-8"><title>' + title + '</title></head><body>' + body + '</body></html>';
 const ROUTES = {
 	'/': () => page('Сайт', '<h1 id="h">сайт</h1><a id="link" href="/b">дальше</a><script src="/ads/banner.js"></script><script src="/ok.js"></script>'),
+	'/early': () => page('Рано', '<script>document.title = JSON.stringify({ p: window.problet || null, i: window.isProblet === true })</script>'),
 	'/a': () => page('A', '<p id="p">страница A</p>'),
 	'/cached': () => page('Кеш', '<img src="/pic.svg">'),
 	'/pic.svg': (res) => {

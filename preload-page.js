@@ -533,14 +533,6 @@ if (location.protocol !== 'problet:' && window === window.top) {
 			};
 			const nav = Navigator.prototype;
 			if (id.dnt) def(nav, 'doNotTrack', () => '1');
-			// Объект problet виден сайтам всегда, даже при маскировке под другой браузер; window.isProblet — только без маскировки.
-			// Свой сайт получает в нём ещё и настоящую систему (problet.os, problet.arch), и она не зависит от маскировки
-			try {
-				const info = { isProblet: true };
-				if (id.realOs) Object.assign(info, { os: id.realOs.os, arch: id.realOs.arch });
-				if (id.kind === 'problet') Object.defineProperty(window, 'isProblet', { value: true, configurable: true });
-				Object.defineProperty(window, 'problet', { value: Object.freeze(info), configurable: true });
-			} catch (e) { /* ничего */ }
 			if (id.userAgent) {
 				def(nav, 'userAgent', () => id.userAgent);
 				def(nav, 'appVersion', () => id.userAgent.replace('Mozilla/', ''));
@@ -589,6 +581,13 @@ if (location.protocol !== 'problet:' && window === window.top) {
 			};
 			def(nav, 'userAgentData', () => data);
 		}.toString() + ')(' + JSON.stringify(id) + ')';
+		// Объект problet виден сайтам всегда, даже при маскировке под другой браузер; window.isProblet — только без маскировки.
+		// Свой сайт получает в нём ещё и настоящую систему (problet.os, problet.arch), и она не зависит от маскировки.
+		// Через contextBridge, а не через executeJavaScript: так объект есть уже у первого скрипта страницы
+		const info = { isProblet: true };
+		if (id.realOs) Object.assign(info, { os: id.realOs.os, arch: id.realOs.arch });
+		contextBridge.exposeInMainWorld('problet', info);
+		if (id.kind === 'problet') contextBridge.exposeInMainWorld('isProblet', true);
 		webFrame.executeJavaScript(code);
 	} catch (e) { /* без подмены страница всё равно работает */ }
 }

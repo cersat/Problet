@@ -103,12 +103,12 @@ module.exports = {
 
 		// Объект problet виден сайтам даже при маскировке под Firefox, а свой сайт видит в нём настоящую систему (по ней предлагается файл для скачивания) при скрытых метаданных
 		const bs = await t.browser({ env: { ...t.env, PROBLET_TEST_SITE_ORIGIN: base }, settings: { hideSystem: true, maskAs: 'firefox' } });
-		await bs.go(base + '/', 1500);
-		const pgs = await bs.page((u) => u === base + '/');
-		const real = await pgs.ev(`JSON.stringify({ own: window.problet || null, platform: navigator.platform, flag: window.isProblet === true })`);
+		await bs.go(base + '/early', 1500);
 		const want = process.platform === 'win32' ? 'win' : process.platform === 'darwin' ? 'mac' : 'linux';
-		const got = JSON.parse(real);
-		t.check('сайт Problet видит настоящую систему при скрытых метаданных', got.own && got.own.os === want && got.own.arch === process.arch && got.platform === 'Win32' && got.own.isProblet === true && got.flag === false, got);
+		const pgs = await bs.page((u) => u === base + '/early');
+		const plat = await pgs.ev('navigator.platform');
+		const got = JSON.parse(await pgs.ev('document.title'));
+		t.check('problet с настоящей системой есть уже у первого скрипта страницы, при маскировке и скрытии системы', got.p && got.p.isProblet === true && got.p.os === want && got.p.arch === process.arch && plat === 'Win32' && got.i === false, { got, plat });
 		await bs.quit();
 	},
 };
