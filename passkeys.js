@@ -96,6 +96,8 @@ const FLAG_UV = 0x04;
 const FLAG_BE = 0x08; // ключ можно перенести на другое устройство
 const FLAG_BS = 0x10; // и он уже хранится в аккаунте/хранилище
 const FLAG_AT = 0x40;
+// Собственный AAGUID Problet. С нулевым Google (и не только он) считает, что ключ создан в iCloud Keychain, потому что у Apple он нулевой
+const AAGUID = Buffer.from('4fa1ee51c2ef4a8bb2f1f266197a6d30', 'hex');
 
 function clientData(type, req) {
 	return Buffer.from(JSON.stringify({ type, challenge: req.challenge, origin: req.origin, crossOrigin: false }), 'utf8');
@@ -114,7 +116,7 @@ function create(req) {
 	const counter = Buffer.alloc(4);
 	const idLen = Buffer.alloc(2);
 	idLen.writeUInt16BE(credentialId.length);
-	const authData = Buffer.concat([sha256(req.rpId), Buffer.from([FLAG_UP | FLAG_UV | FLAG_BE | FLAG_BS | FLAG_AT]), counter, Buffer.alloc(16), idLen, credentialId, cose]);
+	const authData = Buffer.concat([sha256(req.rpId), Buffer.from([FLAG_UP | FLAG_UV | FLAG_BE | FLAG_BS | FLAG_AT]), counter, AAGUID, idLen, credentialId, cose]);
 	const attestation = cbor(new Map([['fmt', 'none'], ['attStmt', new Map()], ['authData', authData]]));
 	const now = Date.now();
 	return {

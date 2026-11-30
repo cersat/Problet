@@ -38,6 +38,9 @@ module.exports = {
 		vault.passkeyUsed(made0.entry.credentialId, 5);
 		vault.merge([{ ...made0.entry, passkey: true, signCount: 3 }]);
 		t.check('слияние не уменьшает счётчик входов', vault.passkeysFor('a.example')[0].signCount === 5);
+		const madeA = passkeys.create(req);
+		const ad0 = Buffer.from(madeA.response.authenticatorData, 'base64url');
+		t.check('у ключа свой AAGUID, а не нулевой (иначе Google считает его ключом iCloud)', !ad0.subarray(37, 53).equals(Buffer.alloc(16)), ad0.subarray(37, 53).toString('hex'));
 		const other = passkeys.create(req).entry;
 		t.check('слияние добавляет новый ключ из аккаунта', vault.merge([{ ...other, passkey: true }]) === true && vault.passkeysFor('a.example').length === 2);
 		vault.passkeyRemove(other.credentialId);
