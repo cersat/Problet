@@ -534,15 +534,13 @@ if (location.protocol !== 'problet:' && window === window.top) {
 			const nav = Navigator.prototype;
 			if (id.dnt) def(nav, 'doNotTrack', () => '1');
 			// Сайт может узнать Problet, только если мы не маскируемся под другой браузер
-			if (id.realOs) {
+			// Свой сайт получает ещё и настоящую систему (window.problet.os / arch), даже когда Problet маскируется
+			if (id.kind === 'problet' || id.realOs) {
 				try {
-					Object.defineProperty(window, 'probletOS', { value: Object.freeze({ os: id.realOs.os, arch: id.realOs.arch }), configurable: true });
-				} catch (e) { /* ничего */ }
-			}
-			if (id.kind === 'problet') {
-				try {
-					Object.defineProperty(window, 'isProblet', { value: true, configurable: true });
-					Object.defineProperty(window, 'problet', { value: Object.freeze({ isProblet: true }), configurable: true });
+					const info = { isProblet: true };
+					if (id.realOs) Object.assign(info, { os: id.realOs.os, arch: id.realOs.arch });
+					if (id.kind === 'problet') Object.defineProperty(window, 'isProblet', { value: true, configurable: true });
+					Object.defineProperty(window, 'problet', { value: Object.freeze(info), configurable: true });
 				} catch (e) { /* ничего */ }
 			}
 			if (id.userAgent) {

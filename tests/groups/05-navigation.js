@@ -105,7 +105,7 @@ module.exports = {
 		const bs = await t.browser({ env: { ...t.env, PROBLET_TEST_SITE_ORIGIN: base }, settings: { hideSystem: true } });
 		await bs.go(base + '/', 1500);
 		const pgs = await bs.page((u) => u === base + '/');
-		const real = await pgs.ev(`JSON.stringify({ own: window.probletOS || null, platform: navigator.platform })`);
+		const real = await pgs.ev(`JSON.stringify({ own: window.problet || null, platform: navigator.platform })`);
 		const want = process.platform === 'win32' ? 'win' : process.platform === 'darwin' ? 'mac' : 'linux';
 		const got = JSON.parse(real);
 		t.check('сайт Problet видит настоящую систему при скрытых метаданных', got.own && got.own.os === want && got.own.arch === process.arch && got.platform === 'Win32', got);
