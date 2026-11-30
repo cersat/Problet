@@ -72,10 +72,10 @@ npm start</code></pre>
 	<tr><td>Встроенные страницы <code>problet://</code></td><td>API браузера: настройки, закладки, история, пароли, загрузки, расширения, файлы и так далее. Каждый вызов — <code>ipcRenderer.invoke</code>, который в главном процессе проходит через <code>handle()</code> и проверку <code>guard()</code>: отвечает только встроенным страницам.</td></tr>
 	<tr><td>Страницы аддонов (<code>problet-addon://</code>)</td><td>API аддонов (<a href="extensions.html#как-написать-свой-аддон">описание</a>).</td></tr>
 	<tr><td>Скрипты аддонов на сайтах</td><td><code>id</code>, <code>lang</code>, <code>send</code>, <code>onMessage</code>, <code>storage</code> — в отдельном мире скрипта.</td></tr>
-	<tr><td>Обычные сайты</td><td><code>window.isProblet === true</code> и <code>problet.isProblet === true</code>, только когда браузер маскируется под Problet. Больше ничего.</td></tr>
+	<tr><td>Обычные сайты</td><td>Объект <code>problet</code> с <code>isProblet === true</code> виден всегда, даже при маскировке под другой браузер. <code>window.isProblet === true</code> — только когда браузер не маскируется под другой. Больше ничего. Исключение — свой сайт problet.dar-site.uk: в <code>problet</code> у него есть ещё <code>os</code> (<code>linux</code>, <code>win</code> или <code>mac</code>) и <code>arch</code>, настоящие независимо от маскировки и скрытия системы, чтобы предложить нужный файл для скачивания.</td></tr>
 </table>
 <p>Проверка на сайте:</p>
-<pre><code>if (window.isProblet) {
+<pre><code>if (window.problet) {
 	// открыто в Problet
 }</code></pre>
 
