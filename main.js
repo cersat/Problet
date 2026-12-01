@@ -157,6 +157,146 @@ const SIDEBAR_WIDTH = 44; // ширина боковой панели с кно�
 const ROW_HEIGHT = 34;
 const POPUP_PADDING = 4;
 const MAX_SUGGESTIONS = 7;
+// ---------- Общее состояние для модулей ----------
+// Модули (bmicons.js и другие) получают этот объект и читают через него то, что живёт в main.js. Чтение ленивое: значение берётся в момент обращения
+const m = {
+	get log() {
+		return log;
+	},
+	get iconByOrigin() {
+		return iconByOrigin;
+	},
+	get sendState() {
+		return sendState;
+	},
+	get originOf() {
+		return originOf;
+	},
+	get downloads() {
+		return downloads;
+	},
+	get settings() {
+		return settings;
+	},
+	get notifyDownloads() {
+		return notifyDownloads;
+	},
+	get persistDownloads() {
+		return persistDownloads;
+	},
+	get downloadsView() {
+		return downloadsView;
+	},
+	get handle() {
+		return handle;
+	},
+	get currentSpace() {
+		return currentSpace;
+	},
+	get spaces() {
+		return spaces;
+	},
+	get spaceActive() {
+		return spaceActive;
+	},
+	get tabs() {
+		return tabs;
+	},
+	get activateTab() {
+		return activateTab;
+	},
+	get closePanel() {
+		return closePanel;
+	},
+	get openSpacesApplet() {
+		return openSpacesApplet;
+	},
+	get spacesState() {
+		return spacesState;
+	},
+	get spacesChanged() {
+		return spacesChanged;
+	},
+	get switchSpace() {
+		return switchSpace;
+	},
+	get cleanSpaceName() {
+		return cleanSpaceName;
+	},
+	get tr() {
+		return tr;
+	},
+	get curLang() {
+		return curLang;
+	},
+	get INTERNAL_PAGES() {
+		return INTERNAL_PAGES;
+	},
+	get NEWTAB() {
+		return NEWTAB;
+	},
+	get win() {
+		return win;
+	},
+	get navigate() {
+		return navigate;
+	},
+	get createTab() {
+		return createTab;
+	},
+	get applySettings() {
+		return applySettings;
+	},
+	get safeMode() {
+		return safeMode;
+	},
+	get setSafeMode() {
+		return setSafeMode;
+	},
+	get activeId() {
+		return activeId;
+	},
+	get senderPageUrl() {
+		return senderPageUrl;
+	},
+	get guard() {
+		return guard;
+	},
+	get permState() {
+		return permState;
+	},
+	get LOG_FILE() {
+		return LOG_FILE;
+	},
+	get profile() {
+		return profile;
+	},
+	get DEBUG_ASK() {
+		return DEBUG_ASK;
+	},
+	get restartApp() {
+		return restartApp;
+	},
+	get sendExtActions() {
+		return sendExtActions;
+	},
+	get incSession() {
+		return incSession;
+	},
+	get activeTab() {
+		return activeTab;
+	},
+	get senderTab() {
+		return senderTab;
+	},
+	set currentSpace(v) {
+		currentSpace = v;
+	},
+	set spaces(v) {
+		spaces = v;
+	},
+};
+
 const INTERNAL_PAGES = new Set(['settings', 'bookmarks', 'newtab', 'history', 'downloads', 'passwords', 'version', 'spaces', 'chars', 'insecure', 'blocklist', 'cookies', 'pwsave', 'pwfill', 'files', 'svgedit', 'folder', 'bmstar', 'offline', 'game', 'parental', 'notepad', 'welcome']);
 const FIND_WIDTH = 390;
 const FIND_HEIGHT = 46;
@@ -527,7 +667,7 @@ function toolbarTop() {
 	return (p.strip ? uiPx(TITLEBAR_HEIGHT) : 0) + panelsHeight(p.before.slice(0, at));
 }
 
-const LAYOUT_KEYS = ['tabsPos', 'sidebar', 'bmOnlyIcons', 'bookmarksBar', 'btnLayout', 'btnOptions', 'tabsScale', 'tabsTwoRows', 'tabsAlign', 'winStyle', 'winOrder', 'winOrderCustom', 'winSize'];
+const LAYOUT_KEYS = ['tabsPos', 'sidebar', 'bmOnlyIcons', 'bookmarksBar', 'btnLayout', 'btnOptions', 'tabsScale', 'tabsTwoRows', 'tabsAlign'];
 
 function layoutPayload() {
 	const s = settings();
@@ -681,7 +821,7 @@ function sendTabs() {
 // navigated — страница действительно сменилась, reset — вкладку переключили и адрес надо заменить в любом случае
 function sendState(navigated, reset) {
 	if (win && win.isDestroyed()) return; // окно уже закрыто, браузер выходит
-	scanIconTones(); // у новых иконок закладок узнаём тон в фоне
+	bmicons.scanIconTones(); // у новых иконок закладок узнаём тон в фоне
 	const tab = activeTab();
 	if (!tab) return;
 	const wc = tab.view.webContents;
@@ -1233,7 +1373,7 @@ function wireTab(tab) {
 		if (tab.icon && !tab.incognito) {
 			if (iconByOrigin.size > 3000) iconByOrigin.clear();
 			iconByOrigin.set(originOf(tab.view.webContents.getURL()), tab.icon);
-			fillBookmarkIcons(tab.view.webContents.getURL(), tab.icon);
+			bmicons.fillBookmarkIcons(tab.view.webContents.getURL(), tab.icon);
 		}
 		sendTabs();
 		scheduleSession();
@@ -1694,7 +1834,7 @@ function externalFileUrl(url) {
 	if (!/^file:/i.test(url)) return url;
 	try {
 		const p = fileURLToPath(url);
-		if (/\.pmd$/i.test(p) || (settings().notepadDefault && NOTEPAD_FILES.test(p) && !/\.(html?|xhtml)$/i.test(p))) return 'problet://notepad/?f=' + encodeURIComponent(p);
+		if (/\.pmd$/i.test(p) || (settings().notepadDefault && ipcFiles.NOTEPAD_FILES.test(p) && !/\.(html?|xhtml)$/i.test(p))) return 'problet://notepad/?f=' + encodeURIComponent(p);
 	} catch (e) { /* не файл на диске: остаётся как есть */ }
 	return url;
 }
@@ -3098,7 +3238,7 @@ ipcMain.on('identity:get', (e) => {
 	const url = (e.senderFrame && e.senderFrame.url) || e.sender.getURL();
 	const payload = identity.pagePayload(profileFor(url) || identity.build('problet', app.getVersion(), false, !!settings().hideSystem), settings().dnt);
 	// Сайт Problet видит настоящую систему независимо от маскировки и приватности: по ней он предлагает нужный файл для скачивания
-	if (isOwnSite(url)) payload.realOs = { os: process.platform === 'win32' ? 'win' : process.platform === 'darwin' ? 'mac' : 'linux', arch: process.arch };
+	if (ipcApp.isOwnSite(url)) payload.realOs = { os: process.platform === 'win32' ? 'win' : process.platform === 'darwin' ? 'mac' : 'linux', arch: process.arch };
 	e.returnValue = payload;
 });
 
@@ -3725,252 +3865,11 @@ const DEBUG_ASK = {
 	'clear-site-data': 'Удалить все данные сайтов (куки, локальные хранилища, базы, кеш сервис-воркеров)? Придётся входить на сайты заново.',
 	'clear-cookies': 'Удалить все куки? Придётся входить на сайты заново.',
 };
-// ---------- Родительский контроль ----------
-function parentalGate(url) {
-	const why = parental.check(url);
-	if (!why) return null;
-	parental.recordAttempt(url, why);
-	return 'problet://parental/?u=' + encodeURIComponent(url) + '&r=' + why;
-}
-// Правила поменялись, время вышло или контроль выключили: вкладки, которые теперь нельзя смотреть, перезагружаем (их перехватит проверка),
-// а вкладки со страницей блокировки, которые теперь можно, возвращаем туда, куда шли
-function parentalApply() {
-	for (const t of tabs) {
-		const wc = t.view.webContents;
-		if (t.pendingUrl || !wc || wc.isDestroyed()) continue;
-		const url = wc.getURL();
-		let target = '';
-		try {
-			const u = new URL(url);
-			if (u.protocol === 'problet:' && u.host === 'parental') target = u.searchParams.get('u') || '';
-		} catch (e) { /* пустая вкладка */ }
-		if (target || t.parentalBlocked) {
-			const to = target || url;
-			if (parental.check(to)) continue;
-			t.parentalBlocked = false;
-			if (target) wc.loadURL(to).catch(() => {});
-			else wc.reload(); // блокировка показана на месте страницы Problet
-			continue;
-		}
-		if (!parental.check(url)) continue;
-		if (t.view.virtual) wc.reload();
-		else wc.loadURL(url).catch(() => {});
-	}
-}
-// Учёт времени: считается, пока окно в фокусе или на какой-нибудь вкладке играет звук
-const PARENTAL_TICK = 5000;
-setInterval(() => {
-	if (!parental.isOn() || !win || win.isDestroyed()) return;
-	const audible = tabs.find((t) => !t.view.virtual && !t.view.webContents.isDestroyed() && t.view.webContents.isCurrentlyAudible());
-	const focused = win.isFocused() && !win.isMinimized();
-	if (!focused && !audible) return;
-	const tab = focused ? activeTab() : audible;
-	const key = tab && !tab.view.webContents.isDestroyed() ? parental.checkable(tab.view.webContents.getURL()) : '';
-	if (parental.tick(PARENTAL_TICK, key)) parentalApply();
-}, PARENTAL_TICK).unref();
-
-handle('parental:status', () => parental.status());
-handle('parental:set-on', async (on, pw) => {
-	await parental.setOn(!!on, pw);
-	parentalApply();
-	return parental.status();
-});
-handle('parental:set-admin', async (on) => {
-	// Защита держится на том, что у ребёнка нет прав администратора: в такой учётной записи её можно просто снять
-	if (on && require('./parental-store').isPrivileged()) {
-		const r = await dialog.showMessageBox(win, {
-			type: 'warning',
-			message: tr('Эта учётная запись — с правами администратора'),
-			detail: tr('Из неё защиту правами администратора можно снять, так что от ребёнка, который сидит в этой учётной записи, она не защитит. Включай её в отдельной учётной записи ребёнка без прав администратора.'),
-			buttons: [tr('Всё равно включить'), tr('Отмена')],
-			defaultId: 1,
-			cancelId: 1,
-		});
-		if (r.response !== 0) throw new Error('Отменено');
-	}
-	await parental.setAdmin(!!on);
-	return parental.status();
-});
-handle('parental:unlock', (pw) => {
-	const was = parental.isLocked();
-	parental.unlock(pw);
-	if (was) parentalApply();
-	return parental.status();
-});
-handle('parental:get', () => {
-	if (!parental.isUnlocked()) throw new Error('Нужен пароль родительского контроля');
-	return parental.publicConfig();
-});
-handle('parental:set', (patch) => {
-	parental.setConfig(patch);
-	parentalApply();
-	return parental.publicConfig();
-});
-handle('parental:stats', () => parental.stats());
-// Страница блокировки: что за адрес и почему
-ipcMain.handle('parental:blocked', (e) => {
-	guard(e);
-	const page = new URL(senderPageUrl(e));
-	const tab = senderTab(e);
-	if (tab && page.host !== 'parental') tab.parentalBlocked = true; // блокировка показана на месте страницы Problet
-	const url = page.host === 'parental' ? page.searchParams.get('u') || '' : page.href;
-	const why = parental.check(url) || (page.host === 'parental' ? page.searchParams.get('r') : null);
-	return { url, reason: ['time', 'locked'].includes(why) ? why : why ? 'site' : null, ...parental.info() };
-});
-ipcMain.handle('parental:enter', (e, url, pw) => {
-	guard(e);
-	const tab = senderTab(e);
-	const target = String(url);
-	const why = parental.check(target);
-	parental.enter(target, pw, why);
-	if (why === 'locked') return parentalApply(); // браузер был заперт: открываем все вкладки, и эту тоже
-	if (tab) tab.parentalBlocked = false;
-	if (tab && !tab.view.webContents.isDestroyed()) {
-		if (tab.view.virtual && tab.view.webContents.getURL() === target) tab.view.webContents.reload();
-		else tab.view.webContents.loadURL(target).catch(() => {});
-	}
-});
-
-function restartApp() {
-	store.flush();
-	if (process.env.APPIMAGE) updater.restartAppImage();
-	else {
-		app.relaunch();
-		app.exit(0);
-	}
-}
-handle('app:restart', () => {
-	restartApp();
-});
-const allSessions = () => [session.defaultSession, ...(incSession ? [incSession] : [])];
-ipcMain.handle('debug:run', async (e, action) => {
-	guard(e);
-	if (!senderPageUrl(e).startsWith('problet://version')) throw new Error('Доступ запрещён');
-	action = String(action);
-	if (DEBUG_ASK[action]) {
-		const r = await dialog.showMessageBox(win, { type: 'warning', message: DEBUG_ASK[action], buttons: ['Да', 'Отмена'], defaultId: 1, cancelId: 1 });
-		if (r.response !== 0) return { message: 'Отменено' };
-	}
-	switch (action) {
-		case 'force-update': {
-			const st = await updater.check(true);
-			if (st.status === 'error') throw new Error(st.message);
-			await updater.apply();
-			return { message: 'Последняя версия ' + st.version + ' ставится принудительно' + (st.mode === 'page' || st.mode === 'dev' ? ' (открыта страница релиза)' : '') };
-		}
-		case 'clear-cookies':
-			for (const s of allSessions()) await s.clearStorageData({ storages: ['cookies'] });
-			return { message: 'Куки удалены' };
-		case 'clear-site-data':
-			for (const s of allSessions()) await s.clearStorageData();
-			return { message: 'Данные сайтов удалены' };
-		case 'clear-cache':
-			await cache.clearNow();
-			return { message: 'Кеш очищен' };
-		case 'reset-settings':
-			store.resetSettings();
-			applySettings();
-			sendExtActions();
-			return { message: 'Настройки сброшены' };
-		case 'remove-extensions': {
-			const list = extensions.list();
-			for (const x of list) await extensions.remove(x.path);
-			const n = addons.list().length;
-			addons.removeAll();
-			sendExtActions();
-			return { message: 'Расширений удалено: ' + list.length + ', аддонов: ' + n };
-		}
-		case 'open-data':
-			await shell.openPath(app.getPath('userData'));
-			return { message: 'Папка открыта' };
-		case 'open-log':
-			if (fs.existsSync(LOG_FILE)) await shell.openPath(LOG_FILE);
-			else return { message: 'Журнал пока пуст' };
-			return { message: 'Журнал открыт' };
-		case 'devtools':
-			win.webContents.openDevTools({ mode: 'detach' });
-			return { message: 'Инструменты разработчика интерфейса открыты' };
-		case 'safe-mode':
-			await setSafeMode(!safeMode);
-			return { message: safeMode ? 'Безопасный режим включён' : 'Безопасный режим выключен', safeMode };
-		case 'restart':
-			restartApp();
-			return { message: 'Перезапуск…' };
-		default:
-			throw new Error('Неизвестное действие');
-	}
-});
-
-handle('version:info', () => ({
-	name: 'Problet',
-	version: app.getVersion(),
-	chromium: process.versions.chrome,
-	electron: process.versions.electron,
-	node: process.versions.node,
-	v8: process.versions.v8,
-	os: os.type() + ' ' + os.release(),
-	arch: process.arch,
-	packaged: app.isPackaged,
-	userAgent: (profile && profile.userAgent) || session.defaultSession.getUserAgent(),
-	mask: settings().maskAs,
-	data: app.getPath('userData'),
-}));
-handle('adblock:stats', () => ({ session: adblock.blockedCount(), total: store.blockedTotal() }));
-handle('update:state', () => updater.getState());
-handle('update:check', () => updater.check());
+const ipcParental = require('./ipc-parental')(m);
+const ipcDebug = require('./ipc-debug')(m);
 
 // Вход на другом устройстве ждёт подтверждения здесь: окно с кодом, который должен совпасть с кодом на новом устройстве
-const approvalQueue = [];
-const approvalSeen = new Set();
-let approvalOpen = false;
-function showApprovals(list) {
-	for (const a of list) {
-		if (approvalSeen.has(a.id)) continue;
-		approvalSeen.add(a.id);
-		approvalQueue.push(a);
-	}
-	nextApproval();
-}
-async function nextApproval() {
-	if (approvalOpen || !approvalQueue.length || !win || win.isDestroyed()) return;
-	approvalOpen = true;
-	const a = approvalQueue.shift();
-	try {
-		const where = a.site ? 'сайт аккаунта' : String(a.name || 'новое устройство').slice(0, 80);
-		const r = await dialog.showMessageBox(win, { type: 'question', title: 'Вход в аккаунт Problet', message: 'Кто-то входит в твой аккаунт Problet', detail: 'Откуда: ' + where + '\nКод входа: ' + a.code + '\n\nПодтверди, только если это ты и код совпадает с кодом на новом устройстве. Если это не ты, отклони вход и смени пароль аккаунта.', buttons: ['Подтвердить', 'Отклонить'], defaultId: 1, cancelId: 1, noLink: true });
-		await sync.approve(a.id, r.response === 0).catch(() => {}); // вход уже подтвердили или отклонили на другом устройстве, либо он просрочен
-	} finally {
-		approvalOpen = false;
-		nextApproval();
-	}
-}
-
-// Аккаунт Problet и синхронизация
-handle('sync:status', () => sync.status());
-handle('sync:register', (nick, pass, repeat) => sync.register(String(nick), String(pass), String(repeat)));
-handle('sync:login', (nick, pass) => sync.login(String(nick), String(pass)));
-handle('sync:logout', () => sync.logout());
-handle('sync:cancel-login', () => sync.cancelLogin());
-handle('sync:two-factor', (on) => sync.setTwoFactor(on === true));
-handle('sync:approve', (id, allow) => sync.approve(String(id), allow === true));
-handle('support:send', (data) => support.send(data, settings().updateChannel));
-handle('perms:get', () => ({ ...permState(), types: permissions.TYPES }));
-handle('perms:set-default', (type, value) => {
-	store.setPermissionDefault(String(type), String(value));
-	return permState();
-});
-handle('perms:set-site', (origin, type, value) => {
-	store.setSitePermission(String(origin), String(type), String(value));
-	return permState();
-});
-handle('perms:clear', () => {
-	store.clearSitePermissions();
-	return permState();
-});
-handle('sync:now', () => sync.run());
-handle('sync:devices', () => sync.devices());
-handle('sync:device-remove', (id) => sync.removeDevice(String(id)));
-handle('sync:remote-tabs', () => sync.remoteTabs());
+const ipcSync = require('./ipc-sync')(m);
 handle('update:apply', () => updater.apply());
 ipcMain.on('update-apply', (e) => fromToolbar(e) && updater.apply());
 ipcMain.on('update-get', (e) => {
@@ -4049,192 +3948,7 @@ ipcMain.handle('search:run', (e, text) => {
 // Открыть внутреннюю страницу (историю, закладки…) в новой вкладке
 // Проводник (problet://files): список папки, боковая панель, операции с файлами — в filemanager.js.
 // Изменять файлы может только сама страница проводника
-const filesGuard = (e) => {
-	guard(e);
-	if (!senderPageUrl(e).startsWith('problet://files')) throw new Error('Доступ запрещён');
-};
-const filesHandle = (channel, fn) => ipcMain.handle(channel, (e, ...args) => {
-	filesGuard(e);
-	return fn(...args);
-});
-handle('files:list', (dir) => fm.list(dir));
-filesHandle('files:places', () => fm.places());
-filesHandle('files:thumb', (p) => fm.thumb(p));
-filesHandle('files:pin', (dir, on) => fm.setPin(dir, !!on));
-filesHandle('files:op', (kind, args) => fm.op(String(kind), args));
-filesHandle('files:tab', (dir) => {
-	createTab('problet://files/?p=' + encodeURIComponent(path.resolve(String(dir))), { activate: true });
-});
-filesHandle('files:clip', (mode, paths) => (mode === undefined ? fm.getClip() : fm.setClip(mode, paths)));
-// Открыть файл: то, что браузер умеет показать, — во вкладке, остальное — программой системы
-filesHandle('files:launch', async (p, how) => {
-	p = path.resolve(String(p));
-	if (how !== 'system' && NOTEPAD_FILES.test(p) && (settings().notepadDefault || /\.pmd$/i.test(p))) {
-		createTab('problet://notepad/?f=' + encodeURIComponent(p), { activate: true });
-		return 'tab';
-	}
-	if (how === 'system' || (how !== 'tab' && !BROWSER_VIEWABLE.test(p))) {
-		const err = await shell.openPath(p);
-		if (err) throw new Error(err);
-		return 'system';
-	}
-	const tab = tabs.find((t) => t.id === activeId);
-	if (how === 'newtab' || !tab) createTab(pathToFileURL(p).href, { activate: true });
-	else tab.view.webContents.loadURL(pathToFileURL(p).href).catch(() => {});
-	return 'tab';
-});
-const NOTEPAD_FILES = /\.(txt|md|pmd|html?|xhtml|json|xml|csv|tsv|css|js|mjs|ts|py|c|h|cpp|hpp|java|rs|go|sh|ya?ml|toml|ini|conf|cfg|log)$/i;
-const NOTEPAD_EXT = ['txt', 'md', 'pmd', 'html', 'htm', 'xhtml', 'json', 'xml', 'csv', 'tsv', 'css', 'js', 'mjs', 'ts', 'py', 'c', 'h', 'cpp', 'hpp', 'java', 'rs', 'go', 'sh', 'yaml', 'yml', 'toml', 'ini', 'conf', 'cfg', 'log'];
-const BROWSER_VIEWABLE = /\.(html?|xhtml|svg|png|jpe?g|gif|webp|avif|bmp|ico|pdf|txt|md|log|json|xml|csv|tsv|css|js|mjs|ts|py|c|h|cpp|hpp|java|rs|go|sh|ya?ml|toml|ini|conf|cfg|mp4|webm|ogg|ogv|mp3|wav|flac|m4a|opus)$/i;
-// Стандартный проводник системы
-handle('files-default:get', async () => ({ on: await fm.isDefault(), platform: process.platform }));
-handle('files-default:set', async (on) => {
-	if (!on) return fm.restoreDefault();
-	let launcher = process.execPath;
-	if (process.platform === 'linux' && process.env.APPIMAGE) {
-		// AppImage: тот же скрипт-посредник, что и у ярлыка браузера (передаёт папку запущенному окну)
-		const { apps } = require('./desktop').writeLauncher(process.env.APPIMAGE, path.join(__dirname, 'icon.png'), os.homedir(), app.getPath('userData'));
-		launcher = path.join(os.homedir(), '.local', 'share', 'problet', 'open.sh');
-		log('ярлык браузера обновлён', apps);
-	}
-	return fm.setDefault(launcher, path.join(__dirname, 'icon.png'));
-});
-
-// Страница problet:// не может сама перейти на file://, поэтому открываем файл в её вкладке отсюда
-handle('files:open', (p, asIs) => {
-	const tab = tabs.find((t) => t.id === activeId);
-	if (!tab || tab.view.webContents.isDestroyed()) return;
-	const url = pathToFileURL(path.resolve(String(p))).href + (asIs ? '?view' : '');
-	tab.view.webContents.loadURL(url).catch(() => {});
-});
-
-// Блокнот: свой лист живёт в папке Problet (файл .pmd), остальное — текстовые файлы по полному пути
-const NOTEPAD_MAX = 5 * 1024 * 1024;
-const notepadOwn = () => path.join(app.getPath('userData'), 'notepad.pmd');
-const notepadPath = (p) => (p ? path.resolve(String(p)) : notepadOwn());
-handle('notepad:read', (p) => {
-	const file = notepadPath(p);
-	if (!fs.existsSync(file)) return { path: file, text: '', own: !p };
-	if (fs.statSync(file).size > NOTEPAD_MAX) throw new Error('Файл больше 5 МБ, в блокноте он не откроется');
-	return { path: file, text: fs.readFileSync(file, 'utf8'), own: !p };
-});
-handle('notepad:write', (p, text) => {
-	const file = notepadPath(p);
-	text = String(text);
-	if (Buffer.byteLength(text) > NOTEPAD_MAX) throw new Error('Текст больше 5 МБ');
-	fs.writeFileSync(file, text);
-	return { ok: true };
-});
-
-// «Открыть» в блокноте: выбор текстового файла
-handle('notepad:open', async () => {
-	if (process.env.PROBLET_TEST_NOTEPAD_OPEN) return process.env.PROBLET_TEST_NOTEPAD_OPEN;
-	const r = await dialog.showOpenDialog(win, { title: 'Открыть файл', properties: ['openFile'], filters: [{ name: 'Текстовые файлы', extensions: NOTEPAD_EXT }, { name: 'Все файлы', extensions: ['*'] }] });
-	return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
-});
-handle('notepad:image', async () => {
-	const r = await dialog.showOpenDialog(win, { title: 'Картинка', properties: ['openFile'], filters: [{ name: 'Картинки', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'] }] });
-	if (r.canceled || !r.filePaths[0]) return null;
-	const p = r.filePaths[0];
-	if (fs.statSync(p).size > 3 * 1024 * 1024) throw new Error('Картинка больше 3 МБ');
-	const ext = path.extname(p).slice(1).toLowerCase();
-	const mime = ext === 'svg' ? 'image/svg+xml' : 'image/' + (ext === 'jpg' ? 'jpeg' : ext);
-	return { path: p, name: path.basename(p), url: require('url').pathToFileURL(p).href, data: 'data:' + mime + ';base64,' + fs.readFileSync(p).toString('base64') };
-});
-
-// Редактор svg: чтение и запись файла по полному пути
-const svgPath = (p) => {
-	p = path.resolve(String(p));
-	if (!/\.(svg|png)$/i.test(p)) throw new Error('Это не svg и не png');
-	return p;
-};
-// png открывается в растровом режиме того же редактора
-handle('png:read', (p) => {
-	p = svgPath(p);
-	if (!/\.png$/i.test(p)) throw new Error('Это не png-файл');
-	if (fs.statSync(p).size > 5 * 1024 * 1024) throw new Error('Файл больше 5 МБ');
-	const buf = fs.readFileSync(p);
-	if (buf.length < 24 || buf.readUInt32BE(0) !== 0x89504e47) throw new Error('Это не png-картинка');
-	return { dataUrl: 'data:image/png;base64,' + buf.toString('base64'), width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
-});
-handle('png:write', (p, dataUrl) => {
-	p = svgPath(p);
-	const m = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl));
-	if (!/\.png$/i.test(p) || !m) throw new Error('Неверное изображение');
-	fs.writeFileSync(p, Buffer.from(m[1], 'base64'));
-	return { path: p };
-});
-handle('svg:read', (p) => {
-	p = svgPath(p);
-	if (!/\.svg$/i.test(p)) throw new Error('Это не svg-файл');
-	if (fs.statSync(p).size > 5 * 1024 * 1024) throw new Error('Файл больше 5 МБ');
-	return { path: p, text: fs.readFileSync(p, 'utf8') };
-});
-handle('svg:write', (p, text) => {
-	p = svgPath(p);
-	if (!/\.svg$/i.test(p)) throw new Error('Это не svg-файл');
-	if (typeof text !== 'string' || text.length > 10 * 1024 * 1024) throw new Error('Слишком большой файл');
-	fs.writeFileSync(p, text, 'utf8');
-	return { path: p };
-});
-// Своя иконка закладки: svg из редактора превращается в data-адрес и показывается вместо значка сайта
-// Значок сайта у закладки: редактор начинает с него, если своего рисунка ещё нет
-async function siteIconData(url) {
-	try {
-		const r = await net.fetch(url, { signal: AbortSignal.timeout(6000) });
-		const type = (r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-		const buf = Buffer.from(await r.arrayBuffer());
-		if (!r.ok || buf.length > 1024 * 1024 || !/^image\//.test(type || 'image/x-icon')) return '';
-		return 'data:' + (type || 'image/x-icon') + ';base64,' + buf.toString('base64');
-	} catch (e) {
-		return '';
-	}
-}
-handle('bm:icon-get', async (id) => {
-	const cb = settings().customButtons.find((x) => x.id === id);
-	if (cb) return { title: cb.name, svg: cb.svg ? decodeURIComponent(cb.svg.slice(cb.svg.indexOf(',') + 1)) : '' };
-	const b = store.bookmarksState().bookmarks.find((x) => x.id === id);
-	if (!b) throw new Error('Закладка не найдена');
-	const url = b.customIcon || '';
-	if (!url && b.icon) return { title: b.title, svg: '', image: await siteIconData(b.icon) };
-	return { title: b.title, svg: url ? decodeURIComponent(url.slice(url.indexOf(',') + 1)) : '' };
-});
-handle('bm:icon-set', (id, svg) => {
-	if (typeof svg !== 'string' || svg.length > 200000) throw new Error('Иконка слишком большая');
-	const data = svg ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg) : '';
-	if (String(id).startsWith('cb:')) {
-		const list = store.rawSettings().customButtons;
-		if (!list.some((x) => x.id === id)) throw new Error('Кнопка не найдена');
-		store.setSettings({ customButtons: list.map((x) => (x.id === id ? { ...x, svg: data } : x)) });
-		applySettings();
-		return;
-	}
-	store.updateBookmark(id, { customIcon: data });
-});
-// Картинка из редактора в буфер обмена (через систему: navigator.clipboard требует фокуса и не везде умеет картинки)
-handle('svg:copy-png', (dataUrl) => {
-	if (!/^data:image\/png;base64,/.test(String(dataUrl))) throw new Error('Неверная картинка');
-	const buf = Buffer.from(String(dataUrl).slice(String(dataUrl).indexOf(',') + 1), 'base64');
-	if (!buf.length) throw new Error('Пустая картинка');
-	const { ClipboardItem } = require('electron');
-	return clipboard.write([new ClipboardItem({ 'image/png': new Blob([buf], { type: 'image/png' }) })]);
-});
-handle('svg:save-png', async (dataUrl, name) => {
-	const m = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl));
-	if (!m) throw new Error('Неверное изображение');
-	const r = await dialog.showSaveDialog(win, { defaultPath: String(name || 'image.png').replace(/[\\/]/g, '_'), filters: [{ name: 'PNG', extensions: ['png'] }] });
-	if (r.canceled || !r.filePath) return null;
-	const file = /\.png$/i.test(r.filePath) ? r.filePath : r.filePath + '.png';
-	fs.writeFileSync(file, Buffer.from(m[1], 'base64'));
-	return { path: file };
-});
-handle('svg:save-as', async (text) => {
-	const r = await dialog.showSaveDialog(win, { defaultPath: 'image.svg', filters: [{ name: 'SVG', extensions: ['svg'] }] });
-	if (r.canceled || !r.filePath) return null;
-	const file = /\.svg$/i.test(r.filePath) ? r.filePath : r.filePath + '.svg';
-	fs.writeFileSync(file, String(text), 'utf8');
-	return { path: file };
-});
+const ipcFiles = require('./ipc-files')(m);
 
 handle('insecure:proceed', (url) => {
 	const u = new URL(String(url));
@@ -4253,117 +3967,8 @@ ipcMain.handle('page:open-file', (e, url, newTab) => {
 	else tab.view.webContents.loadURL(u.href).catch(() => {});
 });
 // Главная страница настроек: сайт и документация браузера
-const SITE_URL = 'https://problet.dar-site.uk/';
-const OWN_SITE_ORIGINS = ['https://problet.dar-site.uk'].concat(process.env.PROBLET_TEST_SITE_ORIGIN ? [process.env.PROBLET_TEST_SITE_ORIGIN] : []);
-function isOwnSite(url) {
-	try {
-		return OWN_SITE_ORIGINS.includes(new URL(url).origin);
-	} catch (e) {
-		return false;
-	}
-}
-handle('welcome:done', () => {
-	store.setSettings({ welcomeDone: true });
-	applySettings();
-	navigate(NEWTAB);
-});
-handle('home:open', (what) => {
-	createTab(what === 'guide' ? SITE_URL + 'guide/' : SITE_URL, { activate: true });
-});
-handle('app:can-uninstall', () => !!uninstall.plan() && (!parental.isOn() || parental.isUnlocked()));
-// Удаление Problet: сначала спрашиваем, потом удаляем и закрываемся
-handle('app:uninstall', async () => {
-	if (!uninstall.plan()) throw new Error('Эту установку Problet нельзя удалить из самой программы. Удали её так же, как ставил');
-	if (parental.isOn() && !parental.isUnlocked()) throw new Error('Нужен пароль родительского контроля');
-	const r = await dialog.showMessageBox(win, { type: 'warning', title: 'Удалить Problet', message: 'Удалить Problet с этого компьютера?', detail: 'Браузер закроется. Закладки, пароли и история останутся на диске, если не удалять данные вместе с программой.', buttons: ['Удалить', 'Удалить вместе с моими данными', 'Отмена'], defaultId: 2, cancelId: 2, noLink: true });
-	if (r.response === 2) return { cancelled: true };
-	store.flush();
-	parental.flush();
-	await uninstall.run(r.response === 1);
-	app.exit(0);
-});
-handle('page:open-tab', (name) => {
-	if (!INTERNAL_PAGES.has(name) || name === 'newtab') throw new Error('Неизвестная страница');
-	createTab('problet://' + name);
-});
-
-// Окно ошибки: безопасный режим включается без перезапуска, язык и заголовок — как у браузера
-errorwin.setup({ safe: { state: () => safeMode, enable: () => setSafeMode(true) }, lang: () => (curLang() === 'en' ? 'en' : 'ru'), title: (t) => tr(t) });
-
-handle('default-browser:set', async () => {
-	if (!app.isPackaged) return { ok: false, message: 'Работает только в установленной версии Problet' };
-	const run = (cmd, args) => new Promise((resolve) => require('child_process').execFile(cmd, args, { timeout: 8000 }, (err, out) => resolve(err ? null : String(out).trim())));
-	let ok;
-	if (process.platform === 'linux') {
-		// AppImage сам в меню приложений не появляется: записываем свой ярлык, который запускает именно этот файл
-		if (process.env.APPIMAGE) {
-			try {
-				const { apps } = require('./desktop').writeLauncher(process.env.APPIMAGE, path.join(__dirname, 'icon.png'), os.homedir(), app.getPath('userData'));
-				await run('update-desktop-database', [apps]);
-				await run('xdg-mime', ['default', 'problet.desktop', 'x-scheme-handler/http']);
-				await run('xdg-mime', ['default', 'problet.desktop', 'x-scheme-handler/https']);
-			} catch (e) {
-				log('не удалось записать ярлык AppImage', e);
-			}
-		}
-		await run('xdg-settings', ['set', 'default-web-browser', 'problet.desktop']);
-		ok = (await run('xdg-settings', ['get', 'default-web-browser'])) === 'problet.desktop';
-	} else {
-		app.setAsDefaultProtocolClient('http');
-		app.setAsDefaultProtocolClient('https');
-		ok = app.isDefaultProtocolClient('http') && app.isDefaultProtocolClient('https');
-	}
-	log('стандартный браузер', ok ? 'установлен' : 'не удалось');
-	if (ok) return { ok, message: 'Problet теперь стандартный браузер' };
-	return { ok, message: process.platform === 'win32' || process.platform === 'darwin'
-		? 'Система не применила изменение. Выбери Problet вручную в настройках системы: приложения по умолчанию'
-		: 'Не удалось назначить браузер по умолчанию через xdg-settings. Выбери Problet вручную в настройках системы' };
-});
-handle('spaces:state', () => spacesState());
-handle('spaces:switch', (id) => switchSpace(String(id)));
-handle('spaces:add', (name) => {
-	if (spaces.length >= store.SPACES_LIMIT) throw new Error('Слишком много пространств');
-	const clean = cleanSpaceName(name) || 'Пространство ' + (spaces.length + 1);
-	const space = { id: 's' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36), name: clean };
-	spaces.push(space);
-	switchSpace(space.id);
-	spacesChanged();
-	return space.id;
-});
-handle('spaces:set-flag', (id, flag, on) => {
-	const space = spaces.find((x) => x.id === String(id));
-	if (!space || spaces.length <= 1 || (flag !== 'incognito' && flag !== 'local')) return;
-	if (on) space[flag] = true;
-	else delete space[flag];
-	spacesChanged();
-});
-handle('spaces:rename', (id, name) => {
-	const space = spaces.find((x) => x.id === String(id));
-	const clean = cleanSpaceName(name);
-	if (!space || !clean) return;
-	space.name = clean;
-	spacesChanged();
-});
-handle('spaces:remove', (id) => {
-	id = String(id);
-	if (spaces.length <= 1 || !spaces.some((x) => x.id === id)) return; // последнее пространство удалить нельзя
-	const wasCurrent = currentSpace === id;
-	const rest = spaces.filter((x) => x.id !== id);
-	const heir = (rest.find((x) => x.id === store.DEFAULT_SPACE) || rest[0]).id;
-	for (const t of tabs) if (t.space === id) t.space = heir; // вкладки удалённого пространства уходят в основное, а если его нет — в первое из оставшихся
-	spaces = rest;
-	delete spaceActive[id];
-	if (wasCurrent && settings().spacesMerged) currentSpace = heir;
-	else if (wasCurrent) {
-		currentSpace = null;
-		const list = tabs.filter((t) => t.space === heir);
-		if (list.length) activateTab(list[list.length - 1].id);
-		else currentSpace = heir;
-	}
-	spacesChanged();
-});
-handle('spaces:open-applet', () => openSpacesApplet());
-handle('panel:close', () => closePanel());
+const ipcApp = require('./ipc-app')(m);
+const ipcSpaces = require('./ipc-spaces')(m);
 handle('chars:pick', (ch) => {
 	if (typeof ch !== 'string' || !ch || ch.length > 8) return;
 	const toolbar = panelReturn === 'toolbar';
@@ -4374,83 +3979,9 @@ handle('chars:pick', (ch) => {
 	insertTextInto(wc, ch);
 });
 
-// Менеджер кук обычных вкладок (окна инкогнито хранят их в памяти и не показываются)
-const cookieUrl = (domain, path, secure) => (secure ? 'https://' : 'http://') + String(domain).replace(/^\./, '') + (path || '/');
-handle('cookies:list', async () => {
-	const list = await session.defaultSession.cookies.get({});
-	return list.map((c) => ({ name: c.name, value: c.value, domain: c.domain, path: c.path, secure: c.secure, httpOnly: c.httpOnly, sameSite: c.sameSite, expirationDate: c.expirationDate || 0 }));
-});
-handle('cookies:remove', async (domain, path, name, secure) => {
-	if (typeof domain !== 'string' || typeof name !== 'string') throw new Error('Неверная кука');
-	await session.defaultSession.cookies.remove(cookieUrl(domain, String(path || '/'), !!secure), name);
-});
-handle('cookies:remove-site', async (site) => {
-	const host = String(site || '').replace(/^\./, '').toLowerCase();
-	if (!host) throw new Error('Не указан сайт');
-	const list = await session.defaultSession.cookies.get({});
-	for (const c of list) {
-		if (String(c.domain).replace(/^\./, '').toLowerCase() === host) await session.defaultSession.cookies.remove(cookieUrl(c.domain, c.path, c.secure), c.name);
-	}
-});
-handle('cookies:clear', async () => {
-	await session.defaultSession.clearStorageData({ storages: ['cookies'] });
-});
+const ipcCookies = require('./ipc-cookies')(m);
 
-handle('visits:list', () => store.visitsList());
-handle('visits:remove', (id) => {
-	store.removeVisit(String(id));
-});
-handle('visits:clear', () => {
-	store.clearVisits();
-});
-// Очистка за период: последний час, сутки, неделю, месяц или всё
-const CLEAR_PERIODS = { hour: 36e5, day: 864e5, week: 7 * 864e5, month: 30 * 864e5, all: 0 };
-handle('visits:clear-since', (period) => {
-	if (!Object.hasOwn(CLEAR_PERIODS, period)) throw new Error('Неизвестный период');
-	return store.clearVisitsSince(CLEAR_PERIODS[period]);
-});
-// Часто посещаемые сайты для новой вкладки
-handle('visits:recent', () => {
-	const n = settings().ntRecentCount;
-	const seen = new Set();
-	const out = [];
-	for (const v of store.visitsList().sort((a, b) => b.time - a.time)) {
-		if (!/^https?:/.test(v.url) || seen.has(v.url)) continue;
-		seen.add(v.url);
-		out.push({ url: v.url, title: v.title || v.url, icon: settings().cacheIcons ? iconByOrigin.get(originOf(v.url)) || '' : '' });
-		if (out.length >= n) break;
-	}
-	return settings().ntRecent ? out : [];
-});
-handle('visits:top', () => (settings().topSites ? store.topSites(8).map((s) => ({ ...s, icon: settings().cacheIcons ? iconByOrigin.get(s.origin) || '' : '' })) : []));
-
-handle('downloads:list', () => downloadsView());
-handle('downloads:open', async (id) => {
-	const d = downloads.find((x) => x.id === id && x.state === 'done');
-	if (!d || !fs.existsSync(d.path)) throw new Error('Файл не найден');
-	const err = await shell.openPath(d.path);
-	if (err) throw new Error(err);
-});
-handle('downloads:show', (id) => {
-	const d = downloads.find((x) => x.id === id && x.path);
-	if (d && fs.existsSync(d.path)) shell.showItemInFolder(d.path);
-});
-handle('downloads:cancel', (id) => {
-	const d = downloads.find((x) => x.id === id);
-	if (d && d.item) d.item.cancel();
-});
-handle('downloads:remove', (id) => {
-	const i = downloads.findIndex((x) => x.id === id);
-	if (i < 0) return;
-	if (downloads[i].item) downloads[i].item.cancel();
-	downloads.splice(i, 1);
-	persistDownloads();
-	notifyDownloads();
-});
-handle('downloads:clear', () => {
-	for (let i = downloads.length - 1; i >= 0; i--) if (downloads[i].state !== 'progressing') downloads.splice(i, 1);
-	persistDownloads();
-});
+const ipcHistory = require('./ipc-history')(m);
 
 handle('bookmarks:state', () => store.bookmarksState());
 handle('bookmarks:add', (b) => bookmarksAction(() => store.addBookmark(b)));
@@ -4463,225 +3994,11 @@ handle('folders:add', (name) => bookmarksAction(() => store.addFolder(name)));
 handle('folders:rename', (id, name) => bookmarksAction(() => store.renameFolder(id, name)));
 handle('folders:remove', (id) => bookmarksAction(() => store.removeFolder(id)));
 
-// ---------- Иконки закладок без иконки ----------
-// Закладке иконку даёт вкладка в момент добавления. У импортированных её нет: ищем в фоне по самому сайту
-// (ссылка <link rel="icon"> на странице, иначе /favicon.ico), а у сайтов, где иконка уже известна, берём её сразу
-const ICON_LINK = /<link\b[^>]*>/gi;
-async function findSiteIcon(url) {
-	const known = iconByOrigin.get(originOf(url));
-	if (known) return known;
-	const res = await net.fetch(url, { signal: AbortSignal.timeout(10000), redirect: 'follow' });
-	const base = res.url || url;
-	if (res.ok && /text\/html/i.test(res.headers.get('content-type') || '')) {
-		const html = (await res.text()).slice(0, 300000);
-		const head = html.split(/<\/head>/i)[0];
-		let best = '';
-		for (const tag of head.match(ICON_LINK) || []) {
-			const rel = (/\brel\s*=\s*["']?([^"'>]+)/i.exec(tag) || [])[1] || '';
-			const href = (/\bhref\s*=\s*["']([^"']+)["']/i.exec(tag) || /\bhref\s*=\s*([^\s>]+)/i.exec(tag) || [])[1];
-			if (!href || !/(^|\s)(shortcut\s+)?icon(\s|$)|apple-touch-icon/i.test(rel)) continue;
-			let abs;
-			try {
-				abs = new URL(href.replace(/&amp;/g, '&'), base).href;
-			} catch (e) {
-				continue;
-			}
-			if (!/^https?:/i.test(abs)) continue;
-			if (/(^|\s)icon(\s|$)/i.test(rel) || !best) best = abs; // обычная иконка важнее иконки для телефонов
-			if (/(^|\s)icon(\s|$)/i.test(rel)) break;
-		}
-		if (best) return best;
-	} else if (res.body) {
-		res.body.cancel().catch(() => {});
-	}
-	const ico = new URL('/favicon.ico', base).href;
-	const r2 = await net.fetch(ico, { signal: AbortSignal.timeout(10000) });
-	const ok = r2.ok && /image|icon|octet-stream/i.test(r2.headers.get('content-type') || 'image');
-	if (r2.body) r2.body.cancel().catch(() => {});
-	return ok ? ico : '';
-}
-
-const bmIconQueue = [];
-let bmIconRunning = 0;
-let bmIconFound = {};
-let bmIconFlush = null;
-function queueBookmarkIcons(ids) {
-	const want = new Set(ids);
-	for (const b of store.bookmarksState().bookmarks) {
-		if (want.has(b.id) && !b.icon && /^https?:/i.test(b.url)) bmIconQueue.push({ id: b.id, url: b.url });
-	}
-	for (let i = bmIconRunning; i < 4; i++) nextBookmarkIcon();
-}
-function nextBookmarkIcon() {
-	const job = bmIconQueue.shift();
-	if (!job) return;
-	bmIconRunning++;
-	findSiteIcon(job.url)
-		.then((icon) => {
-			if (!icon) return;
-			bmIconFound[job.id] = icon;
-			cache.addIcon(icon);
-		})
-		.catch(() => {}) // сайт недоступен — закладка останется со значком по умолчанию
-		.finally(() => {
-			bmIconRunning--;
-			// Сохраняем пачками, чтобы не перерисовывать списки после каждой иконки
-			if (!bmIconFlush) {
-				bmIconFlush = setTimeout(() => {
-					bmIconFlush = null;
-					const map = bmIconFound;
-					bmIconFound = {};
-					store.setBookmarkIcons(map);
-					sendState();
-				}, bmIconQueue.length ? 1500 : 0);
-			}
-			nextBookmarkIcon();
-		});
-}
-
-// ---------- Тон иконок закладок ----------
-// Многие сайты дают однотонную иконку под светлую тему (GitHub — почти чёрную), а светлую подставляют своим скриптом.
-// У закладки такая иконка сливается с тёмным фоном. Один раз смотрим, однотонная ли иконка и какого она тона (store.setBookmarkTones)
-function colorsTone(list) {
-	let dark = 0;
-	let light = 0;
-	let n = 0;
-	for (const [r, g, b] of list) {
-		if (Math.max(r, g, b) - Math.min(r, g, b) > 60) return ''; // цветная иконка видна на любом фоне
-		const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-		n++;
-		if (lum < 0.35) dark++;
-		else if (lum > 0.75) light++;
-	}
-	if (!n) return '';
-	if (dark >= n * 0.95) return 'dark';
-	if (light >= n * 0.95) return 'light';
-	return '';
-}
-
-const NAMED_COLORS = { black: [0, 0, 0], white: [255, 255, 255], currentcolor: [0, 0, 0], gray: [128, 128, 128], grey: [128, 128, 128] };
-function parseColor(v) {
-	v = String(v).trim().toLowerCase();
-	if (!v || v === 'none' || v === 'transparent' || v.startsWith('url(')) return null;
-	let m = /^#([0-9a-f]{3})$/.exec(v);
-	if (m) return [...m[1]].map((c) => parseInt(c + c, 16));
-	m = /^#([0-9a-f]{6})([0-9a-f]{2})?$/.exec(v);
-	if (m) return [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16));
-	m = /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/.exec(v);
-	if (m) return [+m[1], +m[2], +m[3]];
-	return NAMED_COLORS[v] || 'other'; // незнакомое название цвета — считаем иконку цветной
-}
-
-function svgTone(text) {
-	if (/prefers-color-scheme/i.test(text)) return ''; // иконка сама меняется под тему
-	const colors = [];
-	for (const m of text.matchAll(/\b(?:fill|stroke|stop-color|color)\s*[=:]\s*["']?([^"';>]+)/gi)) {
-		const c = parseColor(m[1]);
-		if (c === 'other') return '';
-		if (c) colors.push(c);
-	}
-	// Без цветов фигуры заливаются чёрным
-	if (!colors.length) return /<(path|rect|circle|ellipse|polygon|polyline|text)\b/i.test(text) ? 'dark' : '';
-	return colorsTone(colors);
-}
-
-function bitmapTone(px, count, bgra) {
-	const list = [];
-	const step = Math.max(1, Math.floor(count / 4096));
-	for (let i = 0; i < count; i += step) {
-		const o = i * 4;
-		if (px[o + 3] < 100) continue; // прозрачное не считаем
-		list.push(bgra ? [px[o + 2], px[o + 1], px[o]] : [px[o], px[o + 1], px[o + 2]]);
-	}
-	return list.length < 4 ? '' : colorsTone(list);
-}
-
-// ICO: берём самую большую картинку; внутри бывает PNG или 32-битный BMP
-function icoTone(buf) {
-	const count = buf.readUInt16LE(4);
-	let best = null;
-	for (let i = 0; i < count && 6 + i * 16 + 16 <= buf.length; i++) {
-		const e = 6 + i * 16;
-		const w = buf[e] || 256;
-		const size = buf.readUInt32LE(e + 8);
-		const off = buf.readUInt32LE(e + 12);
-		if (off + size <= buf.length && (!best || w > best.w)) best = { w, data: buf.subarray(off, off + size) };
-	}
-	if (!best) return '';
-	const d = best.data;
-	if (d.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return pngTone(d);
-	if (d.length < 40 || d.readUInt16LE(14) !== 32) return '';
-	const w = d.readInt32LE(4);
-	const h = Math.abs(d.readInt32LE(8)) / 2;
-	const px = d.subarray(d.readUInt32LE(0), d.readUInt32LE(0) + w * h * 4);
-	return px.length === w * h * 4 ? bitmapTone(px, w * h, true) : '';
-}
-
-function pngTone(buf) {
-	const img = nativeImage.createFromBuffer(buf);
-	if (img.isEmpty()) return '';
-	const { width, height } = img.getSize();
-	return bitmapTone(img.toBitmap(), width * height, true); // toBitmap отдаёт BGRA
-}
-
-const toneCache = new Map(); // адрес иконки → обещание тона (null — не удалось скачать, в этом запуске не повторяем)
-function iconToneOf(url) {
-	if (!toneCache.has(url)) {
-		if (toneCache.size > 5000) toneCache.clear();
-		toneCache.set(url, (async () => {
-			const res = await net.fetch(url, { signal: AbortSignal.timeout(10000) });
-			if (!res.ok) return null;
-			const buf = Buffer.from(await res.arrayBuffer());
-			if (!buf.length || buf.length > 2000000) return '';
-			const head = buf.subarray(0, 300).toString('utf8');
-			if (/svg/i.test(res.headers.get('content-type') || '') || /^\s*(<\?xml|<svg|<!--)/i.test(head)) return svgTone(buf.toString('utf8'));
-			if (buf.length > 6 && buf.readUInt16LE(0) === 0 && buf.readUInt16LE(2) === 1) return icoTone(buf);
-			return pngTone(buf); // PNG, JPEG и другое, что понимает nativeImage
-		})().catch(() => null));
-	}
-	return toneCache.get(url);
-}
-
-let toneScanning = false;
-const toneFailed = new Set();
-function scanIconTones() {
-	if (toneScanning) return;
-	const todo = store.bookmarksState().bookmarks.filter((b) => b.icon && b.iconTone === undefined && !toneFailed.has(b.icon));
-	if (!todo.length) return;
-	toneScanning = true;
-	(async () => {
-		const map = {};
-		let i = 0;
-		const worker = async () => {
-			while (i < todo.length) {
-				const b = todo[i++];
-				const tone = await iconToneOf(b.icon);
-				if (tone === null) toneFailed.add(b.icon);
-				else map[b.id] = { icon: b.icon, tone };
-			}
-		};
-		await Promise.all([worker(), worker(), worker(), worker()]);
-		store.setBookmarkTones(map);
-	})().catch((e) => log('тон иконок закладок', e)).finally(() => {
-		toneScanning = false;
-		sendState();
-	});
-}
-
-// Открыли сайт, у закладок которого нет иконки: теперь она известна
-function fillBookmarkIcons(url, icon) {
-	const origin = originOf(url);
-	if (!origin || !icon) return;
-	const map = {};
-	for (const b of store.bookmarksState().bookmarks) if (!b.icon && originOf(b.url) === origin) map[b.id] = icon;
-	if (!Object.keys(map).length) return;
-	store.setBookmarkIcons(map);
-	sendState();
-}
+const bmicons = require('./bmicons')(m);
 
 handle('bookmarks:import-items', (items) => {
 	const r = store.importBookmarkItems(items);
-	queueBookmarkIcons(r.ids);
+	bmicons.queueBookmarkIcons(r.ids);
 	sendState();
 	return { message: 'Добавлено закладок: ' + r.added + ', новых папок: ' + r.folders + (r.skipped ? '. Пропущено (повторы и неподходящие адреса): ' + r.skipped : '') };
 });
@@ -4691,7 +4008,7 @@ handle('import:run', (id) => {
 	const items = importer.read(String(id));
 	if (!items.length) throw new Error('В этом браузере не найдено закладок');
 	const r = store.importBookmarkItems(items);
-	queueBookmarkIcons(r.ids);
+	bmicons.queueBookmarkIcons(r.ids);
 	sendState();
 	return { message: 'Добавлено закладок: ' + r.added + ', новых папок: ' + r.folders + (r.skipped ? '. Пропущено (повторы и неподходящие адреса): ' + r.skipped : '') };
 });
@@ -5146,7 +4463,7 @@ handle('data:import-all', async (password) => {
 	if (r.account) account = sync.writeImportedAccount(r.account) ? ' Вход в аккаунт восстановлен.' : '';
 	else if (r.hadAccount) account = ' Вход в аккаунт не восстановлен: нужен пароль файла. Войди в аккаунт в настройках.';
 	store.stop();
-	if (!process.env.PROBLET_TEST_BACKUP_FILE) setTimeout(restartApp, 1500);
+	if (!process.env.PROBLET_TEST_BACKUP_FILE) setTimeout(ipcParental.restartApp, 1500);
 	return { message: 'Импортировано файлов: ' + r.files + '.' + account + (process.env.PROBLET_TEST_BACKUP_FILE ? '' : ' Перезапускаюсь…'), restart: true, version: info.appVersion };
 });
 
@@ -5532,7 +4849,7 @@ app.whenReady().then(() => {
 	registerInternalPages();
 	cache.setResponseHook((d, h) => !safeMode && extapi.responseHeaders(d, h));
 	cache.start(session.defaultSession, store);
-	adblock.setGate(parentalGate);
+	adblock.setGate(ipcParental.parentalGate);
 	adblock.setAddonRules((d) => addons.beforeRequest(d) || extapi.beforeRequest(d));
 	adblock.start(session.defaultSession, store);
 	startIdentity(session.defaultSession);
@@ -5583,7 +4900,7 @@ app.whenReady().then(() => {
 	setTimeout(backupIfDue, 30000);
 	setInterval(backupIfDue, 3600000);
 	updater.setChannel(settings().updateChannel);
-	if (!headless.enabled) sync.init({ store, vault, settings, off: () => safeMode, spaces: { get: syncedSpacesGet, apply: syncedSpacesApply }, tabs: { get: syncedTabsGet }, onApprovals: showApprovals });
+	if (!headless.enabled) sync.init({ store, vault, settings, off: () => safeMode, spaces: { get: syncedSpacesGet, apply: syncedSpacesApply }, tabs: { get: syncedTabsGet }, onApprovals: ipcSync.showApprovals });
 	if (!headless.enabled) updater.schedule(() => ({ every: settings().updateEvery, enabled: settings().autoUpdate, restart: settings().autoRestart, faster: settings().updateFaster, off: safeMode }));
 });
 function startHeadless() {

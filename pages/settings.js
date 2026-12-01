@@ -74,7 +74,6 @@ async function load() {
 		if (el.type === 'checkbox') el.checked = !!v;
 		else el.value = v;
 	}
-	fillWinOrder(settings.winOrderCustom);
 	$('startup-url').value = settings.startupUrl;
 	$('login-templates').value = (settings.loginTemplates || []).join('\n');
 	showDownloadDir();
@@ -230,6 +229,11 @@ const BTN_NAMES = { sp1: 'Переменный промежуток 1', sp2: 'П
 const MAIN_NAMES = { 'm:tabs': 'Вкладки', 'm:address': 'Адресная строка', 'm:bookmarks': 'Закладки' };
 // Настройки отдельных кнопок: открываются шестерёнкой на карточке кнопки. Ключи и проверка — в store.js (BTN_OPTIONS)
 const BTN_OPTIONS = {
+	winctl: [
+		{ key: 'style', type: 'select', label: 'Вид кнопок', note: '«Как в системе»: на macOS три цветных кружка, на остальных системах плоские кнопки', options: () => [['system', 'Как в системе'], ['problet', 'Problet'], ['circles', 'Кружки'], ['flat', 'Плоские']] },
+		{ key: 'order', type: 'select', label: 'Порядок кнопок', note: '«Как в системе»: на macOS закрыть, свернуть, развернуть, на остальных системах свернуть, развернуть, закрыть', options: () => [['system', 'Как в системе'], ['min,max,close', 'Windows: свернуть, развернуть, закрыть'], ['close,min,max', 'macOS: закрыть, свернуть, развернуть'], ['min,close,max', 'Свой: свернуть, закрыть, развернуть'], ['max,min,close', 'Свой: развернуть, свернуть, закрыть'], ['max,close,min', 'Свой: развернуть, закрыть, свернуть'], ['close,max,min', 'Свой: закрыть, развернуть, свернуть']] },
+		{ key: 'size', type: 'text', label: 'Размер кнопок', note: 'В процентах от обычного, от 50 до 200', placeholder: '100' },
+	],
 	darkpage: [
 		{ key: 'remember', type: 'switch', label: 'Сохранять состояние между перезагрузками сайта', note: 'Если на сайте включить тёмную тему, после перезагрузки она включится снова' },
 	],
@@ -299,7 +303,7 @@ function buttonOptions(id) {
 			el = document.createElement('select');
 			for (const [v, t] of o.options()) el.append(new Option(t, v));
 			el.value = cur[o.key];
-			el.translate = false; // образцы дат — данные
+			if (o.key === 'format') el.translate = false; // образцы дат — данные
 			row.append(el);
 		} else {
 			el = document.createElement('input');
@@ -560,32 +564,6 @@ for (const el of document.querySelectorAll('[data-setting]')) {
 		say('Сохранено');
 	}));
 }
-
-// Свой порядок кнопок окна: три списка, в которых каждая кнопка встречается по разу (выбранная меняется местами с той, что стояла там)
-const WIN_NAMES = { min: 'Свернуть', max: 'Развернуть', close: 'Закрыть' };
-const winSels = [0, 1, 2].map((n) => $('wo-' + n));
-function fillWinOrder(order) {
-	winSels.forEach((sel, n) => {
-		if (!sel.options.length) for (const [k, v] of Object.entries(WIN_NAMES)) sel.append(new Option(v, k));
-		sel.value = order[n];
-	});
-}
-winSels.forEach((sel, n) => sel.addEventListener('change', () => run(async () => {
-	const order = current.winOrderCustom.slice();
-	const was = order[n];
-	const other = order.indexOf(sel.value);
-	order[other] = was;
-	order[n] = sel.value;
-	try {
-		await problet.setSettings({ winOrderCustom: order });
-	} catch (e) {
-		fillWinOrder(current.winOrderCustom);
-		throw e;
-	}
-	current.winOrderCustom = order;
-	fillWinOrder(order);
-	say('Сохранено');
-})));
 
 $('login-templates').addEventListener('change', () => run(async () => {
 	current = await problet.setSettings({ loginTemplates: $('login-templates').value.split('\n') });

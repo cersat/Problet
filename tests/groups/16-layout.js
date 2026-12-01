@@ -198,27 +198,35 @@ module.exports = {
 		t.check('кнопки окна на боковой панели встают столбцом', side.winctlVertical === 'column', side);
 		const sp = await b.tb.ev(`(() => { const a = document.getElementById('history').getBoundingClientRect(); const z = document.getElementById('downloads').getBoundingClientRect(); return z.top - a.top; })()`);
 		t.check('промежуток прижимает нижние кнопки панели к её концу', sp > 150, sp);
-		await b.fe(`w.problet.setSettings({ sidebar: 'off' })`);
+		await b.fe(`w.problet.setSettings(${JSON.stringify({ sidebar: 'off', btnLayout: curLay })})`);
 		await t.sleep(800);
 		t.check('боковая панель выключается', (await b.tb.ev(`document.getElementById('sidebar').getBoundingClientRect().width`)) < 2);
 		// Кнопки окна: вид, порядок, размер
 		await b.go('problet://settings/', 1200);
 		const defLay = (await b.fe(`w.problet.getSettings()`)).settings.btnLayout;
-		let w = await set({ winStyle: 'circles', winOrder: 'mac', winSize: 150 });
+		const win = (o) => set({ btnOptions: { winctl: o } });
+		let w = await win({ style: 'circles', order: 'close,min,max', size: 150 });
 		const ord = await b.tb.ev(`['min', 'max', 'close'].map((x) => document.getElementById('win-' + x).style.order).join()`);
 		t.check('кнопки окна: вид «кружки», порядок macOS и размер применяются', w.winstyle === 'circles' && ord === '1,2,0' && (await b.tb.ev(`document.body.style.getPropertyValue('--ws')`)) === '1.5', [w, ord]);
-		await set({ winOrder: 'custom', winOrderCustom: ['max', 'close', 'min'] });
-		t.check('кнопки окна: свой порядок', (await b.tb.ev(`['min', 'max', 'close'].map((x) => document.getElementById('win-' + x).style.order).join()`)) === '2,0,1');
+		await win({ order: 'max,close,min' });
+		t.check('кнопки окна: другой порядок', (await b.tb.ev(`['min', 'max', 'close'].map((x) => document.getElementById('win-' + x).style.order).join()`)) === '2,0,1');
 		let bad = false;
 		try {
-			await b.fe(`w.problet.setSettings({ winOrderCustom: ['min', 'min', 'close'] })`);
+			await b.fe(`w.problet.setSettings({ btnOptions: { winctl: { order: 'min,min,close' } } })`);
 		} catch (e) {
 			bad = true;
 		}
 		t.check('кнопки окна: порядок с повтором отклоняется', bad);
-		await set({ winStyle: 'system', winOrder: 'system', winSize: 100 });
+		await win({ style: 'system', order: 'system', size: 100 });
 		t.check('кнопки окна: по умолчанию вид и порядок системные', (await b.tb.ev(`document.body.dataset.winstyle`)) === 'flat');
-
+		// У кнопки окон в списке кнопок есть шестерёнка с этими настройками
+		await b.go('problet://settings/', 1200);
+		await b.fe(`([...d.getElementById('cats').children].find(c => /Панели/.test(c.textContent)).click(), 1)`);
+		const gearOk = await b.fe(`!!d.querySelector('button[data-opts="winctl"]')`);
+		t.check('у кнопок окна есть шестерёнка настроек', gearOk === true, gearOk);
+		await openOpts('winctl');
+		const opts = await b.fe(`[...d.querySelectorAll('[data-opt^="winctl."]')].map((e) => e.dataset.opt).join()`);
+		t.check('в настройках кнопок окна вид, порядок и размер', opts === 'winctl.style,winctl.order,winctl.size', opts);
 		// Список кнопок в настройках: шестерёнка стоит левее кнопок «назад/вперёд по панели», а та из них, что перебросит
 		// кнопку на другой край панели, нарисована стрелкой с загибом (у остальных обычные стрелки)
 		const withClock = { ...defLay, toolbar: [...defLay.toolbar.filter((x) => x !== 'clock'), 'clock'], hidden: defLay.hidden.filter((x) => x !== 'clock') };

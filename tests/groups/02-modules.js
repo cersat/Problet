@@ -118,16 +118,21 @@ module.exports = {
 		}
 		{
 			const st = stub.fresh('store.js');
-			t.check('кнопки окна: настройки по умолчанию', st.getSettings().winStyle === 'system' && st.getSettings().winOrder === 'system' && st.getSettings().winSize === 100);
-			let e1 = false;
-			try {
-				st.setSettings({ winSize: 20 });
-			} catch (e) {
-				e1 = true;
+			st.setSettings({ btnOptions: { winctl: {} } });
+			const w0 = st.getSettings().btnOptions.winctl;
+			t.check('кнопки окна: настройки по умолчанию', w0.style === 'system' && w0.order === 'system' && w0.size === 100, w0);
+			let e1 = 0;
+			for (const bad of [{ size: '20' }, { size: '' }, { style: 'нет' }, { order: 'min,min,close' }]) {
+				try {
+					st.setSettings({ btnOptions: { winctl: bad } });
+				} catch (e) {
+					e1++;
+				}
 			}
-			t.check('кнопки окна: размер вне 50–200 отклоняется', e1 && st.getSettings().winSize === 100);
-			st.setSettings({ winSize: 120, winStyle: 'problet', winOrder: 'custom', winOrderCustom: ['close', 'max', 'min'] });
-			t.check('кнопки окна: размер, вид и порядок сохраняются', st.getSettings().winSize === 120 && st.getSettings().winStyle === 'problet' && st.getSettings().winOrderCustom.join() === 'close,max,min');
+			t.check('кнопки окна: неверные размер, вид и порядок отклоняются', e1 === 4 && st.getSettings().btnOptions.winctl.size === 100);
+			st.setSettings({ btnOptions: { winctl: { size: '120', style: 'problet', order: 'close,max,min' } } });
+			const w1 = st.getSettings().btnOptions.winctl;
+			t.check('кнопки окна: размер, вид и порядок сохраняются', w1.size === 120 && w1.style === 'problet' && w1.order === 'close,max,min', w1);
 		}
 
 		// Обновление Linux-сборки из .tar.gz: сколько папок отбросить, и скрипт распаковывает архив поверх папки программы

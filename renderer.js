@@ -616,11 +616,11 @@ function applyLayout(l) {
 	}
 	// Кнопки окна: вид, порядок и размер
 	const mac = l.platform === 'darwin';
-	const winStyle = l.winStyle === 'system' ? (mac ? 'circles' : 'flat') : l.winStyle;
-	const winOrder = l.winOrder === 'system' ? (mac ? 'mac' : 'windows') : l.winOrder;
-	const order = winOrder === 'mac' ? ['close', 'min', 'max'] : winOrder === 'custom' ? l.winOrderCustom : ['min', 'max', 'close'];
+	const wo = (l.btnOptions && l.btnOptions.winctl) || { style: 'system', order: 'system', size: 100 };
+	const winStyle = wo.style === 'system' ? (mac ? 'circles' : 'flat') : wo.style;
+	const order = wo.order === 'system' ? (mac ? ['close', 'min', 'max'] : ['min', 'max', 'close']) : wo.order.split(',');
 	document.body.dataset.winstyle = winStyle;
-	document.body.style.setProperty('--ws', String((l.winSize || 100) / 100));
+	document.body.style.setProperty('--ws', String(wo.size / 100));
 	order.forEach((b, n) => { document.getElementById('win-' + b).style.order = String(n); });
 	document.getElementById('win-max').title = l.maximized ? 'Восстановить' : 'Развернуть';
 	document.getElementById('win-max-icon').innerHTML = l.maximized

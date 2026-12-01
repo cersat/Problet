@@ -152,7 +152,15 @@ function cleanTz(v) {
 	if (min >= 60 || total < -12 * 60 || total > 14 * 60) return null;
 	return (total < 0 ? '-' : '+') + Math.floor(Math.abs(total) / 60) + (min ? ':' + String(min).padStart(2, '0') : '');
 }
+// Кнопки окна: вид, порядок (system — как в системе, иначе порядок перечислением) и размер в процентах
+const WIN_STYLES = ['system', 'problet', 'circles', 'flat'];
+const WIN_ORDERS = ['system', 'min,max,close', 'close,min,max', 'min,close,max', 'max,min,close', 'max,close,min', 'close,max,min'];
+function cleanWinSize(v) {
+	const n = Math.round(Number(v));
+	return String(v).trim() !== '' && Number.isFinite(n) && n >= 50 && n <= 200 ? n : null;
+}
 const BTN_OPTIONS = {
+	winctl: { style: ['system', WIN_STYLES], order: ['system', WIN_ORDERS], size: [100, cleanWinSize] },
 	darkpage: { remember: [false, 'bool'] },
 	clock: { ampm: [false, 'bool'], seconds: [false, 'bool'], tz: ['', cleanTz] },
 	date: { calendar: [false, 'bool'], format: ['short', DATE_FORMATS] },
@@ -173,7 +181,7 @@ function cleanBtnOptions(raw, strict) {
 			if (src[k] !== undefined) {
 				const ok = rule === 'bool' ? typeof src[k] === 'boolean' : Array.isArray(rule) ? rule.includes(src[k]) : rule(src[k]) !== null;
 				if (ok) v = typeof rule === 'function' ? rule(src[k]) : src[k];
-				else if (strict) throw new Error(id === 'clock' && k === 'tz' ? 'Часовой пояс пишется как смещение от UTC: +4, -3:30, UTC+5:45' : 'Некорректная настройка кнопки');
+				else if (strict) throw new Error(id === 'clock' && k === 'tz' ? 'Часовой пояс пишется как смещение от UTC: +4, -3:30, UTC+5:45' : id === 'winctl' && k === 'size' ? 'Размер кнопок окна: число от 50 до 200 процентов' : 'Некорректная настройка кнопки');
 			}
 			out[id][k] = v;
 		}
@@ -338,10 +346,6 @@ const SETTING_DEFAULTS = {
 	freezeAfter: '0',
 	warnInsecure: false,
 	httpsOnly: false,
-	winStyle: 'system', // вид кнопок окна: system — как в системе (на macOS три кружка, иначе плоские), problet, circles, flat
-	winOrder: 'system', // порядок кнопок окна: system, windows, mac или custom (тогда winOrderCustom)
-	winOrderCustom: ['min', 'max', 'close'],
-	winSize: 100, // размер кнопок окна в процентах
 	customBlock: '',
 	bmNewTab: false,
 	bmDefaultFolder: '', // куда класть новую закладку: '' — без папки, 'last' — в последнюю выбранную, иначе id папки
@@ -363,8 +367,6 @@ const ENUM_SETTINGS = {
 	contrast: Object.keys(CONTRASTS),
 	cacheKeep: ['always', 'month', 'week', 'day', 'hour', 'restart'],
 	maskAs: ['chrome', 'problet', 'firefox'],
-	winStyle: ['system', 'problet', 'circles', 'flat'],
-	winOrder: ['system', 'windows', 'mac', 'custom'],
 	sidebar: ['off', 'left', 'right'],
 	tabsPos: ['row', 'left', 'right'], // row — панель вкладок в ряду остальных панелей, left/right — сбоку от страницы
 	tabsAlign: ['bottom', 'center', 'top'], // где на растянутой панели вкладок стоят кнопки и прочие элементы, которые не растягиваются
@@ -548,16 +550,6 @@ function cleanCount(v, fallback) {
 	return Number.isFinite(n) && n >= 1 && n <= 30 ? n : fallback;
 }
 
-// Свой порядок кнопок окна: ровно свернуть, развернуть и закрыть по разу
-const WIN_BUTTONS = ['min', 'max', 'close'];
-function cleanWinOrder(v) {
-	return Array.isArray(v) && v.length === 3 && WIN_BUTTONS.every((b) => v.includes(b)) ? [...v] : null;
-}
-function cleanWinSize(v) {
-	const n = Math.round(Number(v));
-	return Number.isFinite(n) && n >= 50 && n <= 200 ? n : null;
-}
-
 function sanitizeSettings(raw) {
 	const r = raw && typeof raw === 'object' ? raw : {};
 	const out = { ...SETTING_DEFAULTS };
@@ -577,8 +569,6 @@ function sanitizeSettings(raw) {
 	out.darkSites = cleanHosts(r.darkSites);
 	out.ntBmHidden = cleanIdList(r.ntBmHidden);
 	out.ntRecentCount = cleanCount(r.ntRecentCount, out.ntRecentCount);
-	out.winOrderCustom = cleanWinOrder(r.winOrderCustom) || out.winOrderCustom;
-	out.winSize = cleanWinSize(r.winSize) || out.winSize;
 	out.customButtons = cleanCustom(r.customButtons);
 	const customIds = out.customButtons.map((c) => c.id);
 	// Файлы старых версий: положение вкладок и закладок и переключатели кнопок
@@ -1118,16 +1108,6 @@ function setSettings(patch) {
 		if (p[key] === undefined) continue;
 		if (!values.includes(p[key])) throw new Error('Некорректное значение настройки: ' + key);
 		next[key] = p[key];
-	}
-	if (p.winOrderCustom !== undefined) {
-		const o = cleanWinOrder(p.winOrderCustom);
-		if (!o) throw new Error('Порядок кнопок окна: свернуть, развернуть и закрыть по одному разу');
-		next.winOrderCustom = o;
-	}
-	if (p.winSize !== undefined) {
-		const n = cleanWinSize(p.winSize);
-		if (!n) throw new Error('Размер кнопок окна: число от 50 до 200 процентов');
-		next.winSize = n;
 	}
 	if (p.ntRecentCount !== undefined) {
 		const n = cleanCount(p.ntRecentCount, 0);

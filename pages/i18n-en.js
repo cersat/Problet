@@ -1610,6 +1610,15 @@
 		['Картинка в картинке', "Picture in picture"],
 		["В конец панели", "To the end of the panel"],
 		["В начало панели", "To the start of the panel"],
+		["Вид кнопок", "Buttons style"],
+		["Порядок кнопок", "Buttons order"],
+		["Размер кнопок", "Buttons size"],
+		["Windows: свернуть, развернуть, закрыть", "Windows: minimize, maximize, close"],
+		["macOS: закрыть, свернуть, развернуть", "macOS: close, minimize, maximize"],
+		["Свой: свернуть, закрыть, развернуть", "Custom: minimize, close, maximize"],
+		["Свой: развернуть, свернуть, закрыть", "Custom: maximize, minimize, close"],
+		["Свой: развернуть, закрыть, свернуть", "Custom: maximize, close, minimize"],
+		["Свой: закрыть, развернуть, свернуть", "Custom: close, maximize, minimize"],
 	];
 	if (typeof module !== 'undefined' && module.exports) module.exports = PAIRS;
 	else root.PROBLET_EN = PAIRS;
