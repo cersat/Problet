@@ -16,7 +16,7 @@ Builds for Linux, Windows and macOS appear on the [Releases](https://github.com/
 | Windows | `.exe` installer or `.zip` | Run the installer |
 | macOS | `.dmg` or `.zip` | The app is not signed: on first launch open it through the context menu → “Open” |
 
-You can update right in the browser: Settings → Updates. The check runs on startup and on a schedule (the interval is configurable; while a fresh version is still being built, you can check more often), and the settings show the changelog of the latest version. The AppImage replaces itself, on Windows the installer is downloaded and launched, on macOS a `.dmg` is downloaded and the installer is opened.
+You can update right in the browser: Settings → Updates. The check runs on startup and on a schedule (the interval is configurable; while a fresh version is still being built, you can check more often), and the settings show the changelog of the latest version. The AppImage replaces itself, a folder from the `.tar.gz` updates by unpacking the new archive over it (if the folder is writable), on Windows the installer is downloaded and launched, on macOS a `.dmg` is downloaded and the installer is opened.
 
 ## Interface language
 

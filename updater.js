@@ -1,12 +1,13 @@
 // Автообновление: смотрим релиз «latest» в GitHub, сравниваем версию из имён файлов с текущей.
 // Linux (AppImage): скачиваем новый файл и подменяем им запущенный, после перезапуска работает новая версия.
 // Windows: скачиваем установщик и запускаем его тихо поверх текущей версии (если программа из zip, распаковываем новый zip поверх неё). macOS: скачиваем .dmg в «Загрузки» и открываем его (приложение не подписано, заменить себя оно не может, перетащить в «Программы» нужно самому).
+// Linux (папка из .tar.gz): скачиваем архив и распаковываем поверх папки программы после выхода, если в папку можно писать.
 // Остальные сборки: открываем страницу релиза.
 
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawn } = require('child_process');
+const { spawn, execFile } = require('child_process');
 const { app, net, shell } = require('electron');
 
 const REPO = 'cersat/Problet';
@@ -30,7 +31,7 @@ const FIRST_STABLE = [9, 4]; // с 9.4.0 начинается деление н�
 
 function mode() {
 	if (!app.isPackaged) return 'dev';
-	if (process.platform === 'linux') return process.env.APPIMAGE ? 'appimage' : 'page';
+	if (process.platform === 'linux') return process.env.APPIMAGE ? 'appimage' : installDirWritable() ? 'tar' : 'page';
 	if (process.platform === 'win32') return installedWithSetup() ? 'installer' : 'zip';
 	if (process.platform === 'darwin') return 'dmg';
 	return 'page';
@@ -103,7 +104,7 @@ function pickAnyVersion(assets) {
 
 // Подходящий файл релиза для этой системы
 function pickAsset(assets) {
-	const want = { appimage: /\.AppImage$/i, installer: /\.exe$/i, zip: /\.zip$/i, dmg: /\.dmg$/i, page: /\.tar\.gz$/i }[mode()];
+	const want = { appimage: /\.AppImage$/i, installer: /\.exe$/i, zip: /\.zip$/i, dmg: /\.dmg$/i, page: /\.tar\.gz$/i, tar: /\.tar\.gz$/i }[mode()];
 	let best = null;
 	for (const a of assets) {
 		const m = /^Problet-(\d+\.\d+\.\d+)-([a-z]+)-([\w]+)\./i.exec(a.name);
@@ -339,6 +340,17 @@ async function prepare() {
 			fs.chmodSync(tmp, 0o755);
 			fs.renameSync(tmp, target); // запущенный файл можно подменить: старый процесс продолжает работать с прежним inode
 			set({ status: 'ready', progress: 100 });
+		} else if (mode() === 'tar') {
+			const file = path.join(os.tmpdir(), asset.name);
+			await download(asset.url, file);
+			const strip = tarStrip(await tarList(file), path.basename(process.execPath));
+			if (strip < 0) {
+				fs.rmSync(file, { force: true });
+				throw new Error('В скачанном архиве нет файла запуска программы, обновление отменено');
+			}
+			state.file = file;
+			tarStripCount = strip;
+			set({ status: 'ready', progress: 100 });
 		} else {
 			const file = path.join(mode() === 'dmg' ? app.getPath('downloads') : os.tmpdir(), asset.name);
 			await download(asset.url, file);
@@ -367,6 +379,46 @@ function restartAppImage() {
 	child.unref();
 	app.exit(0);
 }
+
+// Linux, папка из .tar.gz: обновляться на месте можно, только если в папку программы разрешена запись
+function installDirWritable() {
+	try {
+		fs.accessSync(path.dirname(process.execPath), fs.constants.W_OK);
+		fs.accessSync(process.execPath, fs.constants.W_OK);
+		return true;
+	} catch (e) {
+		return false;
+	}
+}
+
+let tarStripCount = 0; // сколько верхних папок архива отбросить при распаковке (в архиве файлы могут лежать в общей папке)
+
+function tarList(file) {
+	return new Promise((resolve, reject) => {
+		execFile('tar', ['-tzf', file], { maxBuffer: 64 * 1024 * 1024 }, (err, out) => (err ? reject(new Error('Не удалось прочитать скачанный архив: ' + err.message)) : resolve(out)));
+	});
+}
+
+// По списку файлов архива находим, сколько верхних папок нужно отбросить, чтобы файл запуска лёг рядом с текущим. -1 — файла запуска в архиве нет
+function tarStrip(listing, exeName) {
+	let best = -1;
+	for (const line of String(listing).split('\n')) {
+		const parts = line.trim().replace(/^(\.\/)+/, '').split('/');
+		if (parts[parts.length - 1] !== exeName) continue;
+		if (best < 0 || parts.length - 1 < best) best = parts.length - 1;
+	}
+	return best;
+}
+
+// Скрипт ждёт, пока браузер закроется, распаковывает архив поверх папки программы (до трёх попыток) и запускает её снова.
+// Аргументы: 1 — pid, 2 — архив, 3 — папка, 4 — файл запуска, 5 — число отбрасываемых папок, дальше — аргументы запуска
+const TAR_SCRIPT = [
+	'n=0; while kill -0 "$1" 2>/dev/null && [ $n -lt 60 ]; do n=$((n+1)); sleep 1; done',
+	'n=0; until tar -xzf "$2" -C "$3" --strip-components="$5" || [ $n -ge 2 ]; do n=$((n+1)); sleep 2; done',
+	'rm -f "$2"',
+	'exe="$4"; shift 5',
+	'exec "$exe" "$@"',
+].join('\n');
 
 // Windows: программа поставлена установщиком (рядом лежит деинсталлятор), а не распакована из zip
 function installedWithSetup() {
@@ -418,6 +470,9 @@ async function apply() {
 		// Файл скачан самим браузером, поэтому SmartScreen его не проверяет
 		spawn(state.file, ['--updated', '/S', '--force-run'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
 		app.quit();
+	} else if (mode() === 'tar') {
+		spawn('/bin/sh', ['-c', TAR_SCRIPT, 'problet-update', String(process.pid), state.file, path.dirname(process.execPath), process.execPath, String(tarStripCount), ...process.argv.slice(1)], { detached: true, stdio: 'ignore' }).unref();
+		app.quit();
 	} else if (mode() === 'zip') {
 		const bat = path.join(os.tmpdir(), 'problet-update.bat');
 		fs.writeFileSync(bat, zipScript({ pid: process.pid, zip: state.file, dir: path.dirname(process.execPath), exe: process.execPath }), 'utf8');
@@ -450,7 +505,7 @@ function schedule(opts) {
 		last = Date.now();
 		await check();
 		if (!opts().enabled) return;
-		if (state.status === 'available' && (mode() === 'appimage' || mode() === 'installer' || mode() === 'zip' || mode() === 'dmg')) await prepare();
+		if (state.status === 'available' && (mode() === 'appimage' || mode() === 'installer' || mode() === 'zip' || mode() === 'dmg' || mode() === 'tar')) await prepare();
 		if (state.status === 'ready' && mode() !== 'dmg' && opts().restart) await apply(); // на macOS установщик сам не открываем: нужно перетащить приложение вручную
 	};
 	setTimeout(() => run(true), 4000);
@@ -459,4 +514,4 @@ function schedule(opts) {
 
 const hooks = {}; // beforeRestart: главный процесс сохраняет окно и сессию перед перезапуском в новую версию
 
-module.exports = { hooks, setChannel, stableFor, stableTag, isBeta, seriesOf, looksLikeAppImage, restartAppImage, check, prepare, apply, getState, onChange, schedule, isNewer, pickAsset };
+module.exports = { TAR_SCRIPT, tarStrip, hooks, setChannel, stableFor, stableTag, isBeta, seriesOf, looksLikeAppImage, restartAppImage, check, prepare, apply, getState, onChange, schedule, isNewer, pickAsset };

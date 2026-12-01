@@ -104,6 +104,27 @@ module.exports = {
 		t.check('stable — серия на одну ниже последней', JSON.stringify(upd.stableFor([9, 6], [[9, 4], [9, 5], [9, 6]])) === '[9,5]' && JSON.stringify(upd.stableFor([10, 0], [[9, 4], [9, 9], [10, 0]])) === '[9,9]');
 		t.check('если подходящей серии нет, stable не выбирается', upd.stableFor([9, 5], [[9, 5]]) === null && upd.stableFor([9, 5], [[9, 3], [9, 5]]) === null);
 
+		// Обновление Linux-сборки из .tar.gz: сколько папок отбросить, и скрипт распаковывает архив поверх папки программы
+		t.check('в архиве файл запуска лежит в общей папке: отбросить одну', upd.tarStrip('Problet-9.7.0/\nProblet-9.7.0/problet\nProblet-9.7.0/locales/en.pak\n', 'problet') === 1);
+		t.check('в архиве файл запуска в корне: ничего не отбрасывать', upd.tarStrip('./problet\n./locales/\n', 'problet') === 0);
+		t.check('в архиве нет файла запуска', upd.tarStrip('a/b.txt\n', 'problet') === -1);
+		{
+			const cp = require('child_process');
+			const src = path.join(t.dir, 'tar-src');
+			const dst = path.join(t.dir, 'tar-dst');
+			fs.mkdirSync(path.join(src, 'Problet-9.7.0', 'locales'), { recursive: true });
+			fs.mkdirSync(path.join(dst, 'locales'), { recursive: true });
+			fs.writeFileSync(path.join(src, 'Problet-9.7.0', 'problet'), '#!/bin/sh\necho "$@" > "$(dirname "$0")/started.txt"\n', { mode: 0o755 });
+			fs.writeFileSync(path.join(src, 'Problet-9.7.0', 'locales', 'ru.pak'), 'новый');
+			fs.writeFileSync(path.join(dst, 'problet'), '#!/bin/sh\necho старый\n', { mode: 0o755 });
+			fs.writeFileSync(path.join(dst, 'locales', 'ru.pak'), 'старый');
+			fs.writeFileSync(path.join(dst, 'user.txt'), 'остаётся');
+			const arc = path.join(t.dir, 'Problet-9.7.0-linux-x64.tar.gz');
+			cp.execFileSync('tar', ['-czf', arc, '-C', src, 'Problet-9.7.0']);
+			const r = cp.spawnSync('/bin/sh', ['-c', upd.TAR_SCRIPT, 'problet-update', '99999999', arc, dst, path.join(dst, 'problet'), '1', '--flag', 'x'], { encoding: 'utf8', timeout: 30000 });
+			t.check('скрипт обновления распаковывает архив поверх папки и запускает программу заново', fs.readFileSync(path.join(dst, 'locales', 'ru.pak'), 'utf8') === 'новый' && fs.readFileSync(path.join(dst, 'user.txt'), 'utf8') === 'остаётся' && fs.existsSync(path.join(dst, 'started.txt')) && fs.readFileSync(path.join(dst, 'started.txt'), 'utf8').trim() === '--flag x' && !fs.existsSync(arc), [r.status, r.stderr]);
+		}
+
 		// ---------- Папка «Скрытые» ----------
 		const hs = stub.fresh('store.js');
 		const hdir = path.join(t.dir, 'hidden');

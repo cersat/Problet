@@ -28,7 +28,7 @@
 <p>Имена файлов устроены как <code>Problet-&lt;версия&gt;-&lt;система&gt;-&lt;процессор&gt;</code>:</p>
 <table>
 	<tr><th>Система</th><th>Файлы</th><th>Что выбрать</th></tr>
-	<tr><td>Linux (x86_64)</td><td><code>…-linux-x86_64.AppImage</code>, <code>…-linux-x64.tar.gz</code></td><td>AppImage: один файл, обновляется сам. tar.gz — архив для тех, кто хочет распаковать вручную.</td></tr>
+	<tr><td>Linux (x86_64)</td><td><code>…-linux-x86_64.AppImage</code>, <code>…-linux-x64.tar.gz</code></td><td>AppImage: один файл, обновляется сам. tar.gz — архив, который распаковывается в любую папку; из неё Problet обновляется сам, если в папку можно писать.</td></tr>
 	<tr><td>Linux (arm64)</td><td><code>…-linux-arm64.AppImage</code>, <code>…-linux-arm64.tar.gz</code></td><td>Для процессоров ARM: Raspberry Pi 4 и 5 с 64-разрядной системой, ноутбуки и серверы на ARM. Обновляется так же.</td></tr>
 	<tr><td>Windows</td><td><code>…-win-x64.exe</code>, <code>…-win-x64.zip</code></td><td>Установщик <code>.exe</code>. Zip — переносная версия без установки.</td></tr>
 	<tr><td>macOS</td><td><code>…-mac-arm64.dmg</code>, <code>…-mac-x64.dmg</code> (и такие же <code>.zip</code>)</td><td><code>arm64</code> — для Mac на Apple Silicon (M1 и новее), <code>x64</code> — для Mac на Intel.</td></tr>
@@ -75,7 +75,7 @@
 <p>Как именно ставится обновление, зависит от того, как ты установил Problet:</p>
 <ul>
 	<li><b>Linux, AppImage</b> — новый файл скачивается и подменяет запущенный, после перезапуска работает новая версия.</li>
-	<li><b>Linux, tar.gz</b> — Problet не может обновить распакованный архив сам и открывает страницу релиза.</li>
+	<li><b>Linux, tar.gz</b> — новый архив скачивается и распаковывается поверх папки программы после закрытия браузера, потом Problet запускается снова. Если в папку нельзя писать (например, <code>/opt</code> у root), Problet открывает страницу релиза.</li>
 	<li><b>Windows, установщик</b> — скачивается новый установщик и тихо ставится поверх.</li>
 	<li><b>Windows, zip</b> — новый zip распаковывается поверх текущей папки.</li>
 	<li><b>macOS</b> — новый <code>.dmg</code> скачивается в «Загрузки» и открывается. Перетащить приложение в «Программы» нужно самому: неподписанное приложение не может заменить себя.</li>
