@@ -197,6 +197,32 @@ function insecureRedirect(details) {
 	}
 }
 
+// Режим «Только HTTPS»: адрес по http:// (кроме локальных и разрешённых вручную) заменяется на https://.
+// Запомненные сайты нужны, чтобы при сбое https:// показать предупреждение с выбором «всё равно открыть по http»
+const upgraded = new Set();
+function httpsRedirect(details) {
+	try {
+		const u = new URL(details.url);
+		if (u.protocol !== 'http:' || isLocalHost(u.hostname) || insecureOk.has(u.hostname.toLowerCase())) return null;
+		upgraded.add(u.hostname.toLowerCase());
+		u.protocol = 'https:';
+		return u.href;
+	} catch (e) {
+		return null;
+	}
+}
+// Если https:// не открылся, возвращает адрес предупреждения с исходным http://, иначе null
+function httpsFallback(url) {
+	try {
+		const u = new URL(url);
+		if (u.protocol !== 'https:' || !upgraded.has(u.hostname.toLowerCase()) || insecureOk.has(u.hostname.toLowerCase())) return null;
+		u.protocol = 'http:';
+		return 'problet://insecure/?u=' + encodeURIComponent(u.href);
+	} catch (e) {
+		return null;
+	}
+}
+
 // Локальные файлы: папка открывается проводником, svg — редактором (адрес с ?view показывает файл как есть)
 function localRedirect(details) {
 	try {
@@ -238,6 +264,13 @@ function start(session, store) {
 		}
 		if (details.resourceType === 'mainFrame') {
 			const to = localRedirect(details);
+			if (to) {
+				callback({ redirectURL: to });
+				return;
+			}
+		}
+		if (s.httpsOnly && details.resourceType === 'mainFrame') {
+			const to = httpsRedirect(details);
 			if (to) {
 				callback({ redirectURL: to });
 				return;
@@ -299,4 +332,4 @@ const COOKIE_CSS = [
 
 const blockedCount = () => blocked;
 
-module.exports = { setAddonRules, setGate, localRedirect, allowInsecure, isCustomBlocked, insecureRedirect, observe, isYoutubeHost, COSMETIC_CSS, COOKIE_CSS, blockedResponse, start, load, isBlocked, isBlockedHost, blockedCount };
+module.exports = { setAddonRules, setGate, localRedirect, allowInsecure, httpsRedirect, httpsFallback, isCustomBlocked, insecureRedirect, observe, isYoutubeHost, COSMETIC_CSS, COOKIE_CSS, blockedResponse, start, load, isBlocked, isBlockedHost, blockedCount };

@@ -609,11 +609,31 @@ function applyLayout(l) {
 	document.body.style.setProperty('--side-w', Math.round(l.tabsBase.side * scale) + 'px');
 	grip.dataset.edge = p.side ? (p.side === 'left' ? 'right' : 'left') : (p.before.includes('tabs') ? 'bottom' : 'top');
 	setTabsRows();
-	if ($id('back').dataset.arrows !== l.arrows) {
-		$id('back').dataset.arrows = l.arrows;
-		$id('back').innerHTML = PROBLET_ICONS.arrow(l.arrows, 'back');
-		$id('forward').innerHTML = PROBLET_ICONS.arrow(l.arrows, 'forward');
+	// «Назад» и «вперёд» по разные стороны адресной строки: та, что справа, рисуется стрелкой с загибом
+	const turns = { back: false, forward: false };
+	for (const key of Object.keys(PANEL_EL)) {
+		const list = L[key];
+		const mi = list.findIndex((id) => /^m:/.test(id));
+		const bi = list.indexOf('back');
+		const fi = list.indexOf('forward');
+		if (mi < 0 || bi < 0 || fi < 0 || (bi < mi) === (fi < mi)) continue;
+		if (bi > mi) turns.back = true;
+		else turns.forward = true;
 	}
+	const arrowKey = l.arrows + (turns.back ? ':b' : '') + (turns.forward ? ':f' : '');
+	if ($id('back').dataset.arrows !== arrowKey) {
+		$id('back').dataset.arrows = arrowKey;
+		$id('back').innerHTML = PROBLET_ICONS.arrow(l.arrows, 'back', null, turns.back);
+		$id('forward').innerHTML = PROBLET_ICONS.arrow(l.arrows, 'forward', null, turns.forward);
+	}
+	// Кнопки окна: вид, порядок и размер
+	const mac = l.platform === 'darwin';
+	const winStyle = l.winStyle === 'system' ? (mac ? 'circles' : 'flat') : l.winStyle;
+	const winOrder = l.winOrder === 'system' ? (mac ? 'mac' : 'windows') : l.winOrder;
+	const order = winOrder === 'mac' ? ['close', 'min', 'max'] : winOrder === 'custom' ? l.winOrderCustom : ['min', 'max', 'close'];
+	document.body.dataset.winstyle = winStyle;
+	document.body.style.setProperty('--ws', String((l.winSize || 100) / 100));
+	order.forEach((b, n) => { document.getElementById('win-' + b).style.order = String(n); });
 	document.getElementById('win-max').title = l.maximized ? 'Восстановить' : 'Развернуть';
 	document.getElementById('win-max-icon').innerHTML = l.maximized
 		? '<rect x="2.2" y="3.8" width="6" height="6"/><path d="M4 3.8V2.2h5.8v5.8H8.2"/>'

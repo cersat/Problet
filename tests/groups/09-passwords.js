@@ -150,5 +150,52 @@ module.exports = {
 			const who = await p.ev(`document.body.textContent`);
 			t.check('в предложении логин со страницы', who.includes('лоуз'), who);
 		}
+		await b.close();
+
+		// Проверка паролей на утечки: на сервис уходит только префикс хеша, повторы и короткие пароли находятся локально
+		const crypto = require('crypto');
+		const http = require('http');
+		const hash = crypto.createHash('sha1').update('секрет-пароль', 'utf8').digest('hex').toUpperCase();
+		const asked = [];
+		const srv = http.createServer((req, res) => {
+			asked.push(req.url);
+			res.end('0000000000000000000000000000000000A:1\r\n' + hash.slice(5) + ':7\r\n');
+		});
+		await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+		const bp = await t.browser({ env: { ...t.env, PROBLET_TEST_PWNED_URL: 'http://127.0.0.1:' + srv.address().port + '/' } });
+		await bp.go('problet://passwords/', 1200);
+		await bp.fe(`w.problet.pwCreate('master12345')`);
+		let refused = false;
+		await bp.fe(`w.problet.pwLock()`);
+		try {
+			await bp.fe(`w.problet.pwCheck()`);
+		} catch (e) {
+			refused = true;
+		}
+		t.check('проверка утечек при закрытом хранилище не работает', refused);
+		await bp.fe(`w.problet.pwUnlock('master12345')`);
+		for (const [o, u, pw] of [['https://a.example', 'one', 'секрет-пароль'], ['https://b.example', 'two', 'секрет-пароль'], ['https://c.example', 'three', 'ok-Пароль-длинный-9'], ['https://d.example', 'four', 'abc']]) await bp.fe(`w.problet.pwAdd({ origin: ${JSON.stringify(o)}, username: ${JSON.stringify(u)}, password: ${JSON.stringify(pw)} })`);
+		const chk = await bp.fe(`w.problet.pwCheck()`);
+		const by = (o) => chk.problems.find((x) => x.origin === o);
+		t.check('утечка найдена у обоих сайтов с этим паролем и он помечен как повторяющийся', by('https://a.example') && by('https://a.example').leaked === 7 && by('https://b.example').reused, chk);
+		t.check('короткий пароль помечен, нормальный нет', by('https://d.example') && by('https://d.example').weak && !by('https://c.example'), chk);
+		t.check('сервис получил только пять символов хеша', asked.length >= 1 && asked.every((u) => u.length === 6 && !u.includes(hash.slice(5))), asked);
+
+		// Менеджер куки: список, удаление одной и всех кук сайта
+		await bp.go(t.server.base + '/', 1200);
+		const site = await bp.page((u) => u === t.server.base + '/');
+		await site.ev(`document.cookie = 'cm1=a; path=/'; document.cookie = 'cm2=b; path=/'; 1`);
+		await bp.go('problet://cookies/', 1200);
+		let cl = await bp.fe(`w.problet.cookiesList()`);
+		t.check('менеджер куки видит куки сайта', ['cm1', 'cm2'].every((n) => cl.some((c) => c.name === n)), cl.map((c) => c.name));
+		const c1 = cl.find((c) => c.name === 'cm1');
+		await bp.fe(`w.problet.cookiesRemove(${JSON.stringify(c1.domain)}, ${JSON.stringify(c1.path)}, 'cm1', ${!!c1.secure})`);
+		cl = await bp.fe(`w.problet.cookiesList()`);
+		t.check('одна кука удаляется, вторая остаётся', !cl.some((c) => c.name === 'cm1') && cl.some((c) => c.name === 'cm2'), cl.map((c) => c.name));
+		await bp.fe(`w.problet.cookiesRemoveSite(${JSON.stringify(c1.domain.replace(/^\./, ''))})`);
+		cl = await bp.fe(`w.problet.cookiesList()`);
+		t.check('удаление кук сайта убирает остальные', !cl.some((c) => c.name === 'cm2'), cl.map((c) => c.name));
+		t.check('страница кук без ошибок', bp.errors.length === 0, bp.errors.slice(0, 5));
+		srv.close();
 	},
 };

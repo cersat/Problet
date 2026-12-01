@@ -1212,3 +1212,4 @@ button.danger.solid:hover { filter: brightness(1.12); background: var(--danger);
 .sync-list a:hover { text-decoration: underline; }
 .flag { display: inline-flex; align-items: center; gap: 4px; margin-left: 12px; white-space: nowrap; }
 #perm-sites ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.inline-row { display: flex; gap: 6px; flex-wrap: wrap; }

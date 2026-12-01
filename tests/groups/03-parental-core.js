@@ -8,11 +8,11 @@ module.exports = {
 	title: 'Родительский контроль: правила, время, копии, запирание, параметры запуска',
 	async run(t) {
 		stub.install(path.join(t.dir, 'stub'));
-		Object.assign(process.env, { XDG_STATE_HOME: t.env.XDG_STATE_HOME, XDG_DATA_HOME: t.env.XDG_DATA_HOME });
+		Object.assign(process.env, { XDG_STATE_HOME: t.env.XDG_STATE_HOME, XDG_DATA_HOME: t.env.XDG_DATA_HOME, PROBLET_PC_DIR: t.env.PROBLET_PC_DIR });
 		const APPDATA = t.env.XDG_CONFIG_HOME;
 		const MAIN = path.join(APPDATA, 'Problet', 'parental.json');
-		const C1 = path.join(t.env.XDG_STATE_HOME, 'problet', 'pc.dat');
-		const C2 = path.join(t.env.XDG_DATA_HOME, 'problet', '.pc');
+		const C1 = path.join(t.env.PROBLET_PC_DIR, 'pc1.dat');
+		const C2 = path.join(t.env.PROBLET_PC_DIR, 'pc2.dat');
 		const load = () => {
 			const p = stub.fresh('parental.js');
 			p.init(APPDATA, 'Problet');

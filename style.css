@@ -706,3 +706,49 @@ body[data-tabs="left"] .tabbar .winctl button, body[data-tabs="right"] .tabbar .
 .sidebar .spacer { align-self: stretch; }
 .sidebar > .clock { height: auto; padding: 4px 0; font-size: 11px; line-height: 1.2; width: 100%; text-align: center; }
 .sidebar > #date { white-space: normal; overflow-wrap: anywhere; }
+
+/* ---------- Вид кнопок окна: размер (--ws) и стили problet, circles ---------- */
+
+.winctl button { width: calc(44px * var(--ws, 1)); }
+
+body[data-winstyle="problet"] .winctl { align-items: center; gap: 4px; padding: 0 8px; }
+body[data-winstyle="problet"] .winctl button,
+body[data-winstyle="problet"] .sidebar .winctl button,
+body[data-tabs="left"][data-winstyle="problet"] .tabbar .winctl button,
+body[data-tabs="right"][data-winstyle="problet"] .tabbar .winctl button {
+	width: calc(28px * var(--ws, 1));
+	height: calc(24px * var(--ws, 1));
+	flex: none;
+	align-self: center;
+	border-radius: 8px;
+	background: rgba(128, 128, 128, 0.16);
+}
+body[data-winstyle="problet"] .winctl button:hover:not(:disabled) { background: rgba(128, 128, 128, 0.3); }
+body[data-winstyle="problet"] .winctl button.close-win:hover:not(:disabled) { background: #d94b4b; color: #fff; }
+
+body[data-winstyle="circles"] .winctl { align-items: center; gap: calc(8px * var(--ws, 1)); padding: 0 12px; }
+body[data-winstyle="circles"] .winctl button,
+body[data-winstyle="circles"] .sidebar .winctl button,
+body[data-tabs="left"][data-winstyle="circles"] .tabbar .winctl button,
+body[data-tabs="right"][data-winstyle="circles"] .tabbar .winctl button {
+	width: calc(13px * var(--ws, 1));
+	height: calc(13px * var(--ws, 1));
+	flex: none;
+	align-self: center;
+	padding: 0;
+	border-radius: 50%;
+	color: rgba(0, 0, 0, 0.6);
+}
+body[data-winstyle="circles"] .winctl button svg { width: 70%; height: 70%; opacity: 0; }
+body[data-winstyle="circles"] .winctl:hover button svg { opacity: 1; }
+body[data-winstyle="circles"] #win-min { background: #febc2e; }
+body[data-winstyle="circles"] #win-max { background: #28c840; }
+body[data-winstyle="circles"] #win-close,
+body[data-winstyle="circles"] .winctl button.close-win:hover:not(:disabled) { background: #ff5f57; color: rgba(0, 0, 0, 0.6); }
+body[data-winstyle="circles"] .winctl button:hover:not(:disabled) { filter: brightness(1.1); }
+body[data-winstyle="circles"] .sidebar .winctl,
+body[data-tabs="left"][data-winstyle="circles"] .tabbar .winctl,
+body[data-tabs="right"][data-winstyle="circles"] .tabbar .winctl,
+body[data-winstyle="problet"] .sidebar .winctl,
+body[data-tabs="left"][data-winstyle="problet"] .tabbar .winctl,
+body[data-tabs="right"][data-winstyle="problet"] .tabbar .winctl { justify-content: center; padding: 6px 0; }

@@ -157,7 +157,7 @@ const SIDEBAR_WIDTH = 44; // ширина боковой панели с кно�
 const ROW_HEIGHT = 34;
 const POPUP_PADDING = 4;
 const MAX_SUGGESTIONS = 7;
-const INTERNAL_PAGES = new Set(['settings', 'bookmarks', 'newtab', 'history', 'downloads', 'passwords', 'version', 'spaces', 'chars', 'insecure', 'blocklist', 'pwsave', 'pwfill', 'files', 'svgedit', 'folder', 'bmstar', 'offline', 'game', 'parental', 'notepad', 'welcome']);
+const INTERNAL_PAGES = new Set(['settings', 'bookmarks', 'newtab', 'history', 'downloads', 'passwords', 'version', 'spaces', 'chars', 'insecure', 'blocklist', 'cookies', 'pwsave', 'pwfill', 'files', 'svgedit', 'folder', 'bmstar', 'offline', 'game', 'parental', 'notepad', 'welcome']);
 const FIND_WIDTH = 390;
 const FIND_HEIGHT = 46;
 const NEWTAB = 'problet://newtab/';
@@ -205,6 +205,16 @@ const activeContents = () => {
 	const t = activeTab();
 	return t ? t.view.webContents : null;
 };
+// Вставка текста в поле с фокусом. В Electron 45 метода wc.insertText нет, поэтому вставляем через фокусный фрейм страницы
+function insertTextInto(wc, text) {
+	if (!wc || wc.isDestroyed()) return;
+	if (typeof wc.insertText === 'function') {
+		wc.insertText(text);
+		return;
+	}
+	const frame = wc.focusedFrame || wc.mainFrame;
+	if (frame) frame.executeJavaScript('document.execCommand("insertText", false, ' + JSON.stringify(String(text)) + ')').catch(() => {});
+}
 const isNewTab = (url) => String(url).startsWith('problet://newtab');
 
 // ---------- Что ввели в адресной строке ----------
@@ -464,6 +474,7 @@ const fm = require('./filemanager');
 const INTERNAL_ICONS = {};
 for (const name of ['settings', 'bookmarks', 'history', 'version', 'passwords', 'downloads', 'offline', 'svgedit', 'spaces', 'game', 'blocklist', 'notepad']) INTERNAL_ICONS[name] = ICONS.dataUrl(name);
 INTERNAL_ICONS.parental = ICONS.dataUrl('lock');
+INTERNAL_ICONS.cookies = ICONS.dataUrl('lock');
 INTERNAL_ICONS.files = ICONS.dataUrl('folder');
 let browserIcon = '';
 
@@ -516,7 +527,7 @@ function toolbarTop() {
 	return (p.strip ? uiPx(TITLEBAR_HEIGHT) : 0) + panelsHeight(p.before.slice(0, at));
 }
 
-const LAYOUT_KEYS = ['tabsPos', 'sidebar', 'bmOnlyIcons', 'bookmarksBar', 'btnLayout', 'btnOptions', 'tabsScale', 'tabsTwoRows', 'tabsAlign'];
+const LAYOUT_KEYS = ['tabsPos', 'sidebar', 'bmOnlyIcons', 'bookmarksBar', 'btnLayout', 'btnOptions', 'tabsScale', 'tabsTwoRows', 'tabsAlign', 'winStyle', 'winOrder', 'winOrderCustom', 'winSize'];
 
 function layoutPayload() {
 	const s = settings();
@@ -525,6 +536,7 @@ function layoutPayload() {
 	out.plan = panelPlan();
 	out.tabsTwoRows = s.tabsTwoRows && s.tabsScale >= store.TWO_ROWS_MIN; // выбор сохраняется, а действует, пока панель растянута
 	out.arrows = s.arrows;
+	out.platform = process.platform;
 	out.extButtons = [...extensions.actions(), ...addons.actions()];
 	out.customButtons = s.customButtons.map((c) => ({ id: c.id, name: c.name, icon: c.icon, svg: c.svg }));
 	out.tabsBase = { row: TABBAR_HEIGHT, side: SIDE_WIDTH };
@@ -1328,6 +1340,11 @@ function wireTab(tab) {
 	wc.on('did-fail-load', (_e, code, description, url, isMainFrame) => {
 		if (!isMainFrame || code === -3) return;
 		if (handOver(url)) return;
+		const insecure = settings().httpsOnly && adblock.httpsFallback(url);
+		if (insecure) {
+			wc.loadURL(insecure).catch(() => {});
+			return;
+		}
 		tab.failedUrl = url; // в адресной строке остаётся адрес, который не открылся: опечатку можно сразу поправить
 		wc.loadURL(errorPage(code, description, url)).catch(() => {});
 	});
@@ -2047,6 +2064,42 @@ handle('pw:add', (item) => {
 });
 handle('pw:update', (id, patch) => vault.update(String(id), patch && typeof patch === 'object' ? { username: patch.username, password: patch.password } : {}));
 handle('pw:remove', (id) => vault.remove(String(id)));
+// Проверка паролей: утечки (сервис Have I Been Pwned отдаёт список хешей по первым 5 символам SHA-1, сам пароль и его хеш целиком не уходят),
+// повторы и короткие пароли (локально). Хранилище должно быть открыто
+handle('pw:check', async () => {
+	if (!vault.isUnlocked()) throw new Error('Хранилище паролей закрыто: открой его на странице паролей');
+	const items = vault.all();
+	const base = process.env.PROBLET_TEST_PWNED_URL || 'https://api.pwnedpasswords.com/range/';
+	const crypto = require('crypto');
+	const ranges = new Map();
+	const counts = new Map();
+	for (const it of items) if (it.password) counts.set(it.password, (counts.get(it.password) || 0) + 1);
+	const found = new Map();
+	for (const pw of counts.keys()) {
+		const h = crypto.createHash('sha1').update(pw, 'utf8').digest('hex').toUpperCase();
+		const prefix = h.slice(0, 5);
+		if (!ranges.has(prefix)) {
+			const res = await net.fetch(base + prefix, { signal: AbortSignal.timeout(15000), headers: { 'Add-Padding': 'true' } });
+			if (!res.ok) throw new Error('Сервис проверки утечек не ответил (' + res.status + ')');
+			ranges.set(prefix, await res.text());
+		}
+		for (const line of ranges.get(prefix).split(/\r?\n/)) {
+			const [suffix, n] = line.split(':');
+			if (suffix && suffix.trim() === h.slice(5)) {
+				const k = Number(n);
+				if (k > 0) found.set(pw, k);
+			}
+		}
+	}
+	const problems = [];
+	for (const it of items) {
+		const leaked = found.get(it.password) || 0;
+		const reused = (counts.get(it.password) || 0) > 1;
+		const weak = String(it.password || '').length < 8;
+		if (leaked || reused || weak) problems.push({ id: it.id, origin: it.origin, username: it.username, leaked, reused, weak });
+	}
+	return { total: items.length, problems };
+});
 handle('pw:reveal', (id) => vault.reveal(String(id)));
 handle('pw:change-master', (oldMaster, newMaster) => vault.changeMaster(checkMasterArg(oldMaster), checkMasterArg(newMaster)));
 // Для выгрузки и загрузки паролей мастер-пароль нужен всегда, даже если хранилище уже открыто
@@ -2609,7 +2662,7 @@ function fillMenuItems(wc, params) {
 	const origin = originOf(params.frameURL || wc.getURL());
 	const make = (label, values, empty) => {
 		if (!values.length) return { label, enabled: false, toolTip: empty };
-		const entries = values.map((v) => ({ label: v.label, click: () => wc.insertText(v.text) }));
+		const entries = values.map((v) => ({ label: v.label, click: () => insertTextInto(wc, v.text) }));
 		return entries.length === 1 ? { label, click: entries[0].click } : { label, submenu: entries };
 	};
 	const logins = settings().loginTemplates.filter((l) => !isEmailLogin(l)).map((l) => ({ label: l, text: l }));
@@ -2647,6 +2700,12 @@ function showPageMenu(tab, params) {
 		item('Копировать картинку', () => wc.copyImageAt(params.x, params.y));
 		item('Копировать адрес картинки', () => clipboard.writeText(params.srcURL));
 		item('Сохранить картинку как…', () => wc.downloadURL(params.srcURL));
+		sep();
+	}
+	if (params.mediaType === 'video') {
+		// Видео под курсором (если не нашлось — играющее или первое на странице): включить или выключить «картинку в картинке»
+		const script = '(() => { const v = (document.elementFromPoint(' + (Number(params.x) || 0) + ', ' + (Number(params.y) || 0) + ') || document).closest?.("video") || [...document.querySelectorAll("video")].find((x) => !x.paused) || document.querySelector("video"); if (!v) return; if (document.pictureInPictureElement) return document.exitPictureInPicture(); return v.requestPictureInPicture(); })()';
+		item('Картинка в картинке', () => { (params.frame || wc.mainFrame).executeJavaScript(script, true).catch(() => {}); });
 		sep();
 	}
 	if (params.isEditable) {
@@ -4312,7 +4371,29 @@ handle('chars:pick', (ch) => {
 	const wc = toolbar ? win.webContents : activeContents();
 	if (!wc || wc.isDestroyed()) return;
 	focusWc(wc);
-	wc.insertText(ch);
+	insertTextInto(wc, ch);
+});
+
+// Менеджер кук обычных вкладок (окна инкогнито хранят их в памяти и не показываются)
+const cookieUrl = (domain, path, secure) => (secure ? 'https://' : 'http://') + String(domain).replace(/^\./, '') + (path || '/');
+handle('cookies:list', async () => {
+	const list = await session.defaultSession.cookies.get({});
+	return list.map((c) => ({ name: c.name, value: c.value, domain: c.domain, path: c.path, secure: c.secure, httpOnly: c.httpOnly, sameSite: c.sameSite, expirationDate: c.expirationDate || 0 }));
+});
+handle('cookies:remove', async (domain, path, name, secure) => {
+	if (typeof domain !== 'string' || typeof name !== 'string') throw new Error('Неверная кука');
+	await session.defaultSession.cookies.remove(cookieUrl(domain, String(path || '/'), !!secure), name);
+});
+handle('cookies:remove-site', async (site) => {
+	const host = String(site || '').replace(/^\./, '').toLowerCase();
+	if (!host) throw new Error('Не указан сайт');
+	const list = await session.defaultSession.cookies.get({});
+	for (const c of list) {
+		if (String(c.domain).replace(/^\./, '').toLowerCase() === host) await session.defaultSession.cookies.remove(cookieUrl(c.domain, c.path, c.secure), c.name);
+	}
+});
+handle('cookies:clear', async () => {
+	await session.defaultSession.clearStorageData({ storages: ['cookies'] });
 });
 
 handle('visits:list', () => store.visitsList());

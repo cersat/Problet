@@ -52,7 +52,7 @@ const BUTTONS = ['spaces', 'newtab', 'winctl', ...SPACERS, 'back', 'forward', 'r
 function defaultButtons() {
 	return {
 		tabs: ['spaces', 'm:tabs', 'newtab', 'sp1', 'winctl'],
-		toolbar: ['back', 'forward', 'reload', 'm:address', 'update', 'chars', 'bookmarks', 'passwords', 'history', 'downloads', 'settings'],
+		toolbar: ['settings', 'back', 'forward', 'reload', 'm:address', 'update', 'chars', 'bookmarks', 'passwords', 'history', 'downloads'],
 		bmbar: ['m:bookmarks', 'sp3'],
 		extra: [],
 		side: [],
@@ -337,6 +337,11 @@ const SETTING_DEFAULTS = {
 	freezeDiscard: false,
 	freezeAfter: '0',
 	warnInsecure: false,
+	httpsOnly: false,
+	winStyle: 'system', // вид кнопок окна: system — как в системе (на macOS три кружка, иначе плоские), problet, circles, flat
+	winOrder: 'system', // порядок кнопок окна: system, windows, mac или custom (тогда winOrderCustom)
+	winOrderCustom: ['min', 'max', 'close'],
+	winSize: 100, // размер кнопок окна в процентах
 	customBlock: '',
 	bmNewTab: false,
 	bmDefaultFolder: '', // куда класть новую закладку: '' — без папки, 'last' — в последнюю выбранную, иначе id папки
@@ -350,7 +355,7 @@ const SETTING_DEFAULTS = {
 	bmBackupKeep: '10', // сколько последних копий хранить
 	hotkeys: {}, // только изменённые: { действие: 'Ctrl+Shift+X' }, пустая строка — клавиша отключена
 };
-const BOOL_SETTINGS = ['pageTranslate', 'showUrlInTabs', 'showTabIcons', 'settingsAsTab', 'darkTheme', 'cacheIcons', 'cachePages', 'cacheImages', 'cacheFonts', 'cacheMedia', 'cacheScripts', 'askDownload', 'saveHistory', 'adblock', 'blockTrackers', 'adblockYoutube', 'adblockStub', 'hideCookieBanners', 'calcSuggest', 'searchSuggest', 'dnt', 'autoUpdate', 'updateFaster', 'autoRestart', 'pwOffer', 'pwFill', 'pwGenerate', 'urlSuggest', 'incognitoAsk', 'bmOnlyIcons', 'bookmarksBar', 'tabsTwoRows', 'spacesPopup', 'spacesMerged', 'noDuplicateTabs', 'freezeStart', 'freezeSpaces', 'freezeDiscard', 'warnInsecure', 'hideSystem', 'bmNewTab', 'engineSuggest', 'topSites', 'ntTitle', 'ntSearch', 'ntBookmarks', 'ntRecent', 'notepadDefault', 'welcomeDone', 'syncBookmarks', 'syncSettings', 'syncPasswords', 'syncSpaces', 'syncTabs'];
+const BOOL_SETTINGS = ['pageTranslate', 'showUrlInTabs', 'showTabIcons', 'settingsAsTab', 'darkTheme', 'cacheIcons', 'cachePages', 'cacheImages', 'cacheFonts', 'cacheMedia', 'cacheScripts', 'askDownload', 'saveHistory', 'adblock', 'blockTrackers', 'adblockYoutube', 'adblockStub', 'hideCookieBanners', 'calcSuggest', 'searchSuggest', 'dnt', 'autoUpdate', 'updateFaster', 'autoRestart', 'pwOffer', 'pwFill', 'pwGenerate', 'urlSuggest', 'incognitoAsk', 'bmOnlyIcons', 'bookmarksBar', 'tabsTwoRows', 'spacesPopup', 'spacesMerged', 'noDuplicateTabs', 'freezeStart', 'freezeSpaces', 'freezeDiscard', 'warnInsecure', 'httpsOnly', 'hideSystem', 'bmNewTab', 'engineSuggest', 'topSites', 'ntTitle', 'ntSearch', 'ntBookmarks', 'ntRecent', 'notepadDefault', 'welcomeDone', 'syncBookmarks', 'syncSettings', 'syncPasswords', 'syncSpaces', 'syncTabs'];
 const ENUM_SETTINGS = {
 	startup: ['newtab', 'url', 'session'],
 	tabOverflow: ['shrink', 'scroll'],
@@ -358,6 +363,8 @@ const ENUM_SETTINGS = {
 	contrast: Object.keys(CONTRASTS),
 	cacheKeep: ['always', 'month', 'week', 'day', 'hour', 'restart'],
 	maskAs: ['chrome', 'problet', 'firefox'],
+	winStyle: ['system', 'problet', 'circles', 'flat'],
+	winOrder: ['system', 'windows', 'mac', 'custom'],
 	sidebar: ['off', 'left', 'right'],
 	tabsPos: ['row', 'left', 'right'], // row — панель вкладок в ряду остальных панелей, left/right — сбоку от страницы
 	tabsAlign: ['bottom', 'center', 'top'], // где на растянутой панели вкладок стоят кнопки и прочие элементы, которые не растягиваются
@@ -541,6 +548,16 @@ function cleanCount(v, fallback) {
 	return Number.isFinite(n) && n >= 1 && n <= 30 ? n : fallback;
 }
 
+// Свой порядок кнопок окна: ровно свернуть, развернуть и закрыть по разу
+const WIN_BUTTONS = ['min', 'max', 'close'];
+function cleanWinOrder(v) {
+	return Array.isArray(v) && v.length === 3 && WIN_BUTTONS.every((b) => v.includes(b)) ? [...v] : null;
+}
+function cleanWinSize(v) {
+	const n = Math.round(Number(v));
+	return Number.isFinite(n) && n >= 50 && n <= 200 ? n : null;
+}
+
 function sanitizeSettings(raw) {
 	const r = raw && typeof raw === 'object' ? raw : {};
 	const out = { ...SETTING_DEFAULTS };
@@ -560,6 +577,8 @@ function sanitizeSettings(raw) {
 	out.darkSites = cleanHosts(r.darkSites);
 	out.ntBmHidden = cleanIdList(r.ntBmHidden);
 	out.ntRecentCount = cleanCount(r.ntRecentCount, out.ntRecentCount);
+	out.winOrderCustom = cleanWinOrder(r.winOrderCustom) || out.winOrderCustom;
+	out.winSize = cleanWinSize(r.winSize) || out.winSize;
 	out.customButtons = cleanCustom(r.customButtons);
 	const customIds = out.customButtons.map((c) => c.id);
 	// Файлы старых версий: положение вкладок и закладок и переключатели кнопок
@@ -1099,6 +1118,16 @@ function setSettings(patch) {
 		if (p[key] === undefined) continue;
 		if (!values.includes(p[key])) throw new Error('Некорректное значение настройки: ' + key);
 		next[key] = p[key];
+	}
+	if (p.winOrderCustom !== undefined) {
+		const o = cleanWinOrder(p.winOrderCustom);
+		if (!o) throw new Error('Порядок кнопок окна: свернуть, развернуть и закрыть по одному разу');
+		next.winOrderCustom = o;
+	}
+	if (p.winSize !== undefined) {
+		const n = cleanWinSize(p.winSize);
+		if (!n) throw new Error('Размер кнопок окна: число от 50 до 200 процентов');
+		next.winSize = n;
 	}
 	if (p.ntRecentCount !== undefined) {
 		const n = cleanCount(p.ntRecentCount, 0);

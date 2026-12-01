@@ -74,6 +74,7 @@ async function load() {
 		if (el.type === 'checkbox') el.checked = !!v;
 		else el.value = v;
 	}
+	fillWinOrder(settings.winOrderCustom);
 	$('startup-url').value = settings.startupUrl;
 	$('login-templates').value = (settings.loginTemplates || []).join('\n');
 	showDownloadDir();
@@ -556,6 +557,32 @@ for (const el of document.querySelectorAll('[data-setting]')) {
 		say('Сохранено');
 	}));
 }
+
+// Свой порядок кнопок окна: три списка, в которых каждая кнопка встречается по разу (выбранная меняется местами с той, что стояла там)
+const WIN_NAMES = { min: 'Свернуть', max: 'Развернуть', close: 'Закрыть' };
+const winSels = [0, 1, 2].map((n) => $('wo-' + n));
+function fillWinOrder(order) {
+	winSels.forEach((sel, n) => {
+		if (!sel.options.length) for (const [k, v] of Object.entries(WIN_NAMES)) sel.append(new Option(v, k));
+		sel.value = order[n];
+	});
+}
+winSels.forEach((sel, n) => sel.addEventListener('change', () => run(async () => {
+	const order = current.winOrderCustom.slice();
+	const was = order[n];
+	const other = order.indexOf(sel.value);
+	order[other] = was;
+	order[n] = sel.value;
+	try {
+		await problet.setSettings({ winOrderCustom: order });
+	} catch (e) {
+		fillWinOrder(current.winOrderCustom);
+		throw e;
+	}
+	current.winOrderCustom = order;
+	fillWinOrder(order);
+	say('Сохранено');
+})));
 
 $('login-templates').addEventListener('change', () => run(async () => {
 	current = await problet.setSettings({ loginTemplates: $('login-templates').value.split('\n') });
@@ -1050,6 +1077,27 @@ $('files-default').addEventListener('click', () => run(async () => {
 	const r = await problet.setFilesDefault(!filesDefaultOn);
 	say(r.message, !r.ok);
 	await showFilesDefault();
+}));
+$('open-cookies').addEventListener('click', () => run(() => problet.openInNewTab('cookies')));
+$('pw-check').addEventListener('click', () => run(async () => {
+	const box = $('pw-check-result');
+	box.classList.remove('hidden');
+	box.textContent = probletTr('Проверяю…');
+	try {
+		const r = await problet.pwCheck();
+		box.textContent = '';
+		const head = document.createElement('p');
+		head.textContent = probletTr(r.problems.length ? 'Паролей: ' + r.total + ', с замечаниями: ' + r.problems.length : 'Паролей: ' + r.total + ', проблем не найдено');
+		box.append(head);
+		for (const p of r.problems) {
+			const row = document.createElement('p');
+			const notes = [p.leaked ? probletTr('найден в утечках (' + p.leaked + ' раз)') : '', p.reused ? probletTr('повторяется') : '', p.weak ? probletTr('короче 8 символов') : ''].filter(Boolean).join(', ');
+			row.textContent = p.origin + (p.username ? ' (' + p.username + ')' : '') + ': ' + notes;
+			box.append(row);
+		}
+	} catch (e) {
+		box.textContent = String(e.message || e);
+	}
 }));
 $('open-blocklist').addEventListener('click', () => run(() => problet.openInNewTab('blocklist')));
 $('manage-spaces').addEventListener('click', () => run(() => problet.openSpacesApplet()));

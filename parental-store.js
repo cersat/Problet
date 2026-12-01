@@ -45,7 +45,9 @@ function writeFile(f, text) {
 
 // ---------- Места ----------
 let mainFile = '';
+// PROBLET_PC_DIR: все копии и системная запись уходят в эту папку (так тесты не трогают настоящий профиль и реестр)
 function copyPlaces() {
+	if (process.env.PROBLET_PC_DIR) return [fileCopy(path.join(process.env.PROBLET_PC_DIR, 'pc1.dat')), fileCopy(path.join(process.env.PROBLET_PC_DIR, 'pc2.dat'))];
 	const home = os.homedir();
 	if (process.platform === 'win32') {
 		const local = process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
@@ -82,6 +84,7 @@ function regCopy() {
 // Системная папка: читать может любой, писать — только администратор
 function adminFile() {
 	const n = userName() + '.json';
+	if (process.env.PROBLET_PC_DIR) return path.join(process.env.PROBLET_PC_DIR, 'admin', n);
 	if (process.platform === 'win32') return path.join(process.env.ProgramData || 'C:\\ProgramData', 'Problet', n);
 	if (process.platform === 'darwin') return path.join('/Library', 'Application Support', 'Problet', n);
 	return path.join('/etc', 'problet', n);

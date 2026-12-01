@@ -104,7 +104,7 @@ module.exports = {
 
 		// Запертый браузер: контроль включён, основной файл удалён, Problet запускается без отладочного порта
 		stub.install(path.join(t.dir, 'stub'));
-		Object.assign(process.env, { XDG_STATE_HOME: t.env.XDG_STATE_HOME, XDG_DATA_HOME: t.env.XDG_DATA_HOME });
+		Object.assign(process.env, { XDG_STATE_HOME: t.env.XDG_STATE_HOME, XDG_DATA_HOME: t.env.XDG_DATA_HOME, PROBLET_PC_DIR: t.env.PROBLET_PC_DIR });
 		const p = stub.fresh('parental.js');
 		p.init(t.env.XDG_CONFIG_HOME, 'Problet');
 		await t.sleep(1100);

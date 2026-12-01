@@ -308,6 +308,23 @@
 				<div class="what">Кнопки на растянутой панели вкладок<small>Где стоят элементы, которые не растягиваются вместе с панелью: кнопки, поле адреса и другие</small></div>
 				<select data-setting="tabsAlign"><option value="bottom">Внизу</option><option value="center">Посередине</option><option value="top">Вверху</option></select>
 			</div>
+			<h3>Кнопки окна</h3>
+			<div class="setting">
+				<div class="what">Вид кнопок окна<small>«Как в системе»: на macOS три цветных кружка, на остальных системах плоские кнопки</small></div>
+				<select data-setting="winStyle"><option value="system">Как в системе</option><option value="problet">Problet</option><option value="circles">Кружки</option><option value="flat">Плоские</option></select>
+			</div>
+			<div class="setting">
+				<div class="what">Порядок кнопок окна<small>«Как в системе»: на macOS закрыть, свернуть, развернуть, на остальных системах свернуть, развернуть, закрыть</small></div>
+				<select data-setting="winOrder"><option value="system">Как в системе</option><option value="windows">Windows</option><option value="mac">macOS</option><option value="custom">Свой</option></select>
+			</div>
+			<div class="setting" data-dep="winOrder=custom">
+				<div class="what">Свой порядок<small>Слева направо (на боковой панели сверху вниз)</small></div>
+				<span class="inline-row"><select id="wo-0"></select><select id="wo-1"></select><select id="wo-2"></select></span>
+			</div>
+			<div class="setting">
+				<div class="what">Размер кнопок окна<small>В процентах от обычного, от 50 до 200</small></div>
+				<input type="number" min="50" max="200" step="5" data-setting="winSize" class="num">
+			</div>
 			<div class="what plist-title">Порядок сверху вниз<small>Панели над окном вкладки идут над страницей, под ним — под страницей</small></div>
 			<div id="panel-order" class="plist"></div>
 			<h3>Кнопки</h3>
@@ -421,6 +438,22 @@
 		</section>
 
 		<section>
+			<h2>Интернет</h2>
+			<div class="setting">
+				<div class="what">Только HTTPS<small>Адреса по http:// автоматически открываются по https://. Если сайт не поддерживает шифрование, показывается предупреждение с выбором «Всё равно открыть». Локальные адреса не затрагиваются</small></div>
+				<label class="switch"><input type="checkbox" data-setting="httpsOnly"><span></span></label>
+			</div>
+			<div class="setting">
+				<div class="what">Маскироваться под браузер<small>Меняет User-Agent и Sec-CH-UA. На открытых страницах подмена в JavaScript вступит после перезагрузки</small></div>
+				<select data-setting="maskAs"><option value="chrome">Chrome</option><option value="problet">Problet</option><option value="firefox">Firefox</option></select>
+			</div>
+			<div class="setting">
+				<div class="what">Отправлять Do not track<small>Сайты получают заголовок DNT: 1. Соблюдать его сайты не обязаны</small></div>
+				<label class="switch"><input type="checkbox" data-setting="dnt"><span></span></label>
+			</div>
+		</section>
+
+		<section>
 			<h2>Приватность и безопасность</h2>
 			<div class="setting">
 				<div class="what">Блокировать рекламу<small>Блокируются запросы к известным рекламным доменам, адреса самих страниц не трогаются</small></div>
@@ -451,20 +484,21 @@
 				<label class="switch"><input type="checkbox" data-setting="warnInsecure"><span></span></label>
 			</div>
 			<div class="setting">
+				<div class="what">Куки сайтов<small>Список всех кук обычных вкладок: посмотреть, удалить у одного сайта или все сразу</small></div>
+				<button id="open-cookies">Открыть менеджер куки</button>
+			</div>
+			<div class="setting">
+				<div class="what">Проверка паролей на утечки<small>Для проверки нужно открытое хранилище паролей. На сервис Have I Been Pwned уходят только первые 5 символов хеша каждого пароля: ни пароль, ни сайт, ни логин не передаются. Заодно показываются повторяющиеся и короткие пароли</small></div>
+				<button id="pw-check">Проверить пароли</button>
+			</div>
+			<div id="pw-check-result" class="hidden"></div>
+			<div class="setting">
 				<div class="what">Заблокировано рекламных запросов<small id="blocked-note"></small></div>
 				<b id="blocked-total" class="counter">0</b>
 			</div>
 			<div class="setting">
-				<div class="what">Отправлять Do not track<small>Сайты получают заголовок DNT: 1. Соблюдать его сайты не обязаны</small></div>
-				<label class="switch"><input type="checkbox" data-setting="dnt"><span></span></label>
-			</div>
-			<div class="setting">
 				<div class="what">Скрывать метаданные системы<small>На всех сайтах вместо настоящих системы и железа сообщаются одинаковые у всех значения (Windows 10, x64, 4 ядра), память и видеокарта не сообщаются. Совсем пустые значения сайты не любят: Google, например, тогда показывает упрощённую версию. На открытых страницах вступит после перезагрузки</small></div>
 				<label class="switch"><input type="checkbox" data-setting="hideSystem"><span></span></label>
-			</div>
-			<div class="setting">
-				<div class="what">Маскироваться под браузер<small>Меняет User-Agent и Sec-CH-UA. На открытых страницах подмена в JavaScript вступит после перезагрузки</small></div>
-				<select data-setting="maskAs"><option value="chrome">Chrome</option><option value="problet">Problet</option><option value="firefox">Firefox</option></select>
 			</div>
 		</section>
 

@@ -5,7 +5,7 @@ module.exports = {
 	gui: true,
 	async run(t) {
 		// Страницы, которые открывают вручную (панели и служебные открываются сами по ходу дела)
-		const PAGES = ['newtab', 'settings', 'bookmarks', 'history', 'downloads', 'passwords', 'version', 'spaces', 'blocklist', 'files', 'svgedit', 'offline', 'game', 'chars'];
+		const PAGES = ['newtab', 'settings', 'bookmarks', 'history', 'downloads', 'passwords', 'version', 'spaces', 'blocklist', 'files', 'svgedit', 'offline', 'game', 'chars', 'cookies'];
 		// Текст, который по смыслу остаётся русским: данные пользователя, названия, примеры
 		const DATA_OK = (txt) => /^(Русский|Українська|Auto \/ Авто)$/.test(txt); // названия языков пишутся на самих языках
 		for (const lang of ['ru', 'en']) {

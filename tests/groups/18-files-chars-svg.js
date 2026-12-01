@@ -49,6 +49,28 @@ module.exports = {
 		const named = await b.fe(`(async () => { await new Promise((r) => setTimeout(r, 500)); d.querySelector('#cats button:nth-child(2)').click(); return [...d.querySelectorAll('#grid button')].map((x) => x.textContent + '|' + x.title).filter((x) => x[0] === '€')[0]; })()`);
 		t.check('с настройкой при наведении виден название, а не код', /Евро/i.test(named || '') && !/U\+/.test(named || ''), named);
 		await b.fe(`w.problet.setSettings({ btnOptions: { chars: { names: false } } })`);
+		// Выбор символа в окошке таблицы вставляет его в поле на странице (раньше падало: wc.insertText is not a function)
+		await b.go(base + '/login', 1500);
+		const login = await b.page((u) => u === base + '/login');
+		await login.ev(`document.getElementById('l').focus(); 1`);
+		await b.tb.ev(`document.getElementById('chars').click()`);
+		await t.sleep(1500);
+		let popup = null;
+		for (const tg of (await b.targets()).filter((x) => x.url.includes('chars') && x.url.includes('popup=1'))) {
+			const c = await require('../lib/browser').connect(tg);
+			if ((await c.ev('document.visibilityState').catch(() => 'hidden')) === 'visible') {
+				popup = c;
+				break;
+			}
+			c.close();
+		}
+		t.check('окошко таблицы символов открывается', !!popup);
+		if (popup) {
+			const r = await popup.ev(`problet.charPick('→').then(() => 'ok', (e) => String(e.message || e))`);
+			await t.sleep(800);
+			const val = await login.ev(`document.getElementById('l').value`);
+			t.check('выбранный символ вставился в поле страницы без ошибки', r === 'ok' && val === '→', [r, val]);
+		}
 		t.check('без ошибок в консоли', b.errors.length === 0, b.errors.slice(0, 5));
 	},
 };

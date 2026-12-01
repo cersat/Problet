@@ -201,6 +201,34 @@ module.exports = {
 		await b.fe(`w.problet.setSettings({ sidebar: 'off' })`);
 		await t.sleep(800);
 		t.check('боковая панель выключается', (await b.tb.ev(`document.getElementById('sidebar').getBoundingClientRect().width`)) < 2);
+		// Кнопки окна: вид, порядок, размер
+		await b.go('problet://settings/', 1200);
+		const defLay = (await b.fe(`w.problet.getSettings()`)).settings.btnLayout;
+		let w = await set({ winStyle: 'circles', winOrder: 'mac', winSize: 150 });
+		const ord = await b.tb.ev(`['min', 'max', 'close'].map((x) => document.getElementById('win-' + x).style.order).join()`);
+		t.check('кнопки окна: вид «кружки», порядок macOS и размер применяются', w.winstyle === 'circles' && ord === '1,2,0' && (await b.tb.ev(`document.body.style.getPropertyValue('--ws')`)) === '1.5', [w, ord]);
+		await set({ winOrder: 'custom', winOrderCustom: ['max', 'close', 'min'] });
+		t.check('кнопки окна: свой порядок', (await b.tb.ev(`['min', 'max', 'close'].map((x) => document.getElementById('win-' + x).style.order).join()`)) === '2,0,1');
+		let bad = false;
+		try {
+			await b.fe(`w.problet.setSettings({ winOrderCustom: ['min', 'min', 'close'] })`);
+		} catch (e) {
+			bad = true;
+		}
+		t.check('кнопки окна: порядок с повтором отклоняется', bad);
+		await set({ winStyle: 'system', winOrder: 'system', winSize: 100 });
+		t.check('кнопки окна: по умолчанию вид и порядок системные', (await b.tb.ev(`document.body.dataset.winstyle`)) === 'flat');
+
+		// Кнопки движения: «вперёд» справа от адресной строки рисуется стрелкой с загибом, «назад» остаётся прежней
+		t.check('по умолчанию кнопка настроек левее кнопок движения', defLay.toolbar.indexOf('settings') < defLay.toolbar.indexOf('back'), defLay.toolbar);
+		const plain = await b.tb.ev(`document.getElementById('forward').innerHTML`);
+		const moved = { ...defLay, toolbar: defLay.toolbar.filter((x) => x !== 'forward') };
+		moved.toolbar.splice(moved.toolbar.indexOf('m:address') + 1, 0, 'forward');
+		await set({ btnLayout: moved });
+		const turned = await b.tb.ev(`({ f: document.getElementById('forward').innerHTML, back: document.getElementById('back').innerHTML })`);
+		t.check('«вперёд» по другую сторону от адресной строки — стрелка с загибом, «назад» не меняется', turned.f !== plain && /a5 5/.test(turned.f) && !/a5 5/.test(turned.back), turned);
+		await set({ btnLayout: defLay });
+		t.check('кнопки вернулись на одну сторону — вид прежний', (await b.tb.ev(`document.getElementById('forward').innerHTML`)) === plain);
 		// Новая вкладка — инкогнито
 		await b.go('problet://settings/', 800);
 		await b.fe(`([...d.getElementById('cats').children].find(c => /Панели/.test(c.textContent)).click(), 1)`);

@@ -104,6 +104,32 @@ module.exports = {
 		t.check('stable — серия на одну ниже последней', JSON.stringify(upd.stableFor([9, 6], [[9, 4], [9, 5], [9, 6]])) === '[9,5]' && JSON.stringify(upd.stableFor([10, 0], [[9, 4], [9, 9], [10, 0]])) === '[9,9]');
 		t.check('если подходящей серии нет, stable не выбирается', upd.stableFor([9, 5], [[9, 5]]) === null && upd.stableFor([9, 5], [[9, 3], [9, 5]]) === null);
 
+		// Режим «Только HTTPS»: http заменяется на https, локальные адреса и разрешённые вручную не трогаем, при сбое — предупреждение
+		{
+			const ab = stub.fresh('adblock.js');
+			t.check('только HTTPS: http заменяется на https', ab.httpsRedirect({ url: 'http://example.com/a?b=1' }) === 'https://example.com/a?b=1');
+			t.check('только HTTPS: локальный адрес не трогается', ab.httpsRedirect({ url: 'http://localhost:3000/' }) === null && ab.httpsRedirect({ url: 'http://192.168.1.5/' }) === null);
+			t.check('только HTTPS: https не трогается', ab.httpsRedirect({ url: 'https://example.com/' }) === null);
+			const fb = ab.httpsFallback('https://example.com/a?b=1');
+			t.check('только HTTPS: при сбое https показывается предупреждение с адресом http', !!fb && fb.startsWith('problet://insecure/') && decodeURIComponent(fb.split('?u=')[1]) === 'http://example.com/a?b=1', fb);
+			t.check('только HTTPS: для сайта, который не подменяли, предупреждения нет', ab.httpsFallback('https://other.example/') === null);
+			ab.allowInsecure('example.com');
+			t.check('только HTTPS: разрешённый вручную сайт больше не подменяется', ab.httpsRedirect({ url: 'http://example.com/' }) === null && ab.httpsFallback('https://example.com/') === null);
+		}
+		{
+			const st = stub.fresh('store.js');
+			t.check('кнопки окна: настройки по умолчанию', st.getSettings().winStyle === 'system' && st.getSettings().winOrder === 'system' && st.getSettings().winSize === 100);
+			let e1 = false;
+			try {
+				st.setSettings({ winSize: 20 });
+			} catch (e) {
+				e1 = true;
+			}
+			t.check('кнопки окна: размер вне 50–200 отклоняется', e1 && st.getSettings().winSize === 100);
+			st.setSettings({ winSize: 120, winStyle: 'problet', winOrder: 'custom', winOrderCustom: ['close', 'max', 'min'] });
+			t.check('кнопки окна: размер, вид и порядок сохраняются', st.getSettings().winSize === 120 && st.getSettings().winStyle === 'problet' && st.getSettings().winOrderCustom.join() === 'close,max,min');
+		}
+
 		// Обновление Linux-сборки из .tar.gz: сколько папок отбросить, и скрипт распаковывает архив поверх папки программы
 		t.check('в архиве файл запуска лежит в общей папке: отбросить одну', upd.tarStrip('Problet-9.7.0/\nProblet-9.7.0/problet\nProblet-9.7.0/locales/en.pak\n', 'problet') === 1);
 		t.check('в архиве файл запуска в корне: ничего не отбрасывать', upd.tarStrip('./problet\n./locales/\n', 'problet') === 0);

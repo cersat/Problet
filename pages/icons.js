@@ -142,9 +142,12 @@
 		return i ? svg(i.body, opts) : '';
 	}
 	// Стрелка набора: dir 'back' или 'forward'
-	function arrow(set, dir, opts) {
+	// turn — кнопка стоит по другую сторону адресной строки от своей пары: стрелка с загибом («назад» — влево с поворотом вправо, «вперёд» — вправо с поворотом влево)
+	const TURN_BODY = '<path d="M9 5L4 10l5 5"/><path d="M4 10h10a5 5 0 0 1 5 5v4"/>';
+	function arrow(set, dir, opts, turn) {
 		const a = ARROWS[set] || ARROWS.tri;
-		return svg(dir === 'forward' ? '<g transform="matrix(-1 0 0 1 24 0)">' + a.body + '</g>' : a.body, opts);
+		const body = turn ? TURN_BODY : a.body;
+		return svg(dir === 'forward' ? '<g transform="matrix(-1 0 0 1 24 0)">' + body + '</g>' : body, opts);
 	}
 	// Иконка как data:-адрес картинки (значки вкладок, img)
 	function dataUrl(name, color, width) {
