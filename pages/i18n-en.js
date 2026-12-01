@@ -1619,6 +1619,7 @@
 		["Свой: развернуть, свернуть, закрыть", "Custom: maximize, minimize, close"],
 		["Свой: развернуть, закрыть, свернуть", "Custom: maximize, close, minimize"],
 		["Свой: закрыть, развернуть, свернуть", "Custom: close, maximize, minimize"],
+		["Других браузеров на этом компьютере не найдено", "No other browsers found on this computer"],
 	];
 	if (typeof module !== 'undefined' && module.exports) module.exports = PAIRS;
 	else root.PROBLET_EN = PAIRS;

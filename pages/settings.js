@@ -735,17 +735,15 @@ async function loadSources() {
 		sel.append(o);
 	}
 	if (!list.length) {
-		const o = document.createElement('option');
-		o.textContent = 'Ничего не найдено';
-		sel.append(o);
+		say('Других браузеров на этом компьютере не найдено');
 		return false;
 	}
-	sel.disabled = false;
+	sel.hidden = false;
 	$('import-run').textContent = 'Импортировать';
 	return true;
 }
 
-$('import-src').disabled = true;
+$('import-src').hidden = true;
 $('import-run').textContent = 'Найти браузеры';
 $('import-run').addEventListener('click', () => run(async () => {
 	if (!sourcesFound) {
