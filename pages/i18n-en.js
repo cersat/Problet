@@ -1608,6 +1608,8 @@
 		['только https', "https only"],
 		['недоступна скриптам', "hidden from scripts"],
 		['Картинка в картинке', "Picture in picture"],
+		["В конец панели", "To the end of the panel"],
+		["В начало панели", "To the start of the panel"],
 	];
 	if (typeof module !== 'undefined' && module.exports) module.exports = PAIRS;
 	else root.PROBLET_EN = PAIRS;

@@ -609,22 +609,10 @@ function applyLayout(l) {
 	document.body.style.setProperty('--side-w', Math.round(l.tabsBase.side * scale) + 'px');
 	grip.dataset.edge = p.side ? (p.side === 'left' ? 'right' : 'left') : (p.before.includes('tabs') ? 'bottom' : 'top');
 	setTabsRows();
-	// «Назад» и «вперёд» по разные стороны адресной строки: та, что справа, рисуется стрелкой с загибом
-	const turns = { back: false, forward: false };
-	for (const key of Object.keys(PANEL_EL)) {
-		const list = L[key];
-		const mi = list.findIndex((id) => /^m:/.test(id));
-		const bi = list.indexOf('back');
-		const fi = list.indexOf('forward');
-		if (mi < 0 || bi < 0 || fi < 0 || (bi < mi) === (fi < mi)) continue;
-		if (bi > mi) turns.back = true;
-		else turns.forward = true;
-	}
-	const arrowKey = l.arrows + (turns.back ? ':b' : '') + (turns.forward ? ':f' : '');
-	if ($id('back').dataset.arrows !== arrowKey) {
-		$id('back').dataset.arrows = arrowKey;
-		$id('back').innerHTML = PROBLET_ICONS.arrow(l.arrows, 'back', null, turns.back);
-		$id('forward').innerHTML = PROBLET_ICONS.arrow(l.arrows, 'forward', null, turns.forward);
+	if ($id('back').dataset.arrows !== l.arrows) {
+		$id('back').dataset.arrows = l.arrows;
+		$id('back').innerHTML = PROBLET_ICONS.arrow(l.arrows, 'back');
+		$id('forward').innerHTML = PROBLET_ICONS.arrow(l.arrows, 'forward');
 	}
 	// Кнопки окна: вид, порядок и размер
 	const mac = l.platform === 'darwin';

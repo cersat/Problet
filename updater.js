@@ -12,6 +12,7 @@ const { app, net, shell } = require('electron');
 
 const REPO = 'cersat/Problet';
 const SITE_API = 'https://problet.dar-site.uk/api/changelog';
+const SITE_HEAD = 'https://problet.dar-site.uk/api/head';
 const API = process.env.PROBLET_UPDATE_URL || 'https://api.github.com/repos/' + REPO + '/releases/tags/latest';
 
 const ARCH = { x64: ['x64', 'x86_64'], arm64: ['arm64', 'aarch64'] }[process.arch] || [process.arch];
@@ -175,6 +176,17 @@ async function changelogFor(version) {
 // Последний коммит ветки main: его название служит списком изменений, а версия в package.json показывает, что скоро выйдет
 async function headInfo(tag = 'main') {
 	if (process.env.PROBLET_UPDATE_URL) return null;
+	// Последний коммит main берём у сайта: он сам следит за GitHub (через gh, без лимитов) и сразу знает версию из package.json.
+	// Без ответа сайта спрашиваем GitHub напрямую
+	if (tag === 'main') {
+		try {
+			const r = await fresh(SITE_HEAD);
+			if (r.ok) {
+				const j = await r.json();
+				if (j && typeof j.version === 'string' && j.version) return { title: String(j.title || '').slice(0, 300), version: j.version };
+			}
+		} catch (e) { /* сайт недоступен: идём в GitHub */ }
+	}
 	try {
 		const res = await fresh('https://api.github.com/repos/' + REPO + '/commits/' + tag, { headers: { Accept: 'application/vnd.github+json' } });
 		let ref = tag;

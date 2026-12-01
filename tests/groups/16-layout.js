@@ -219,16 +219,31 @@ module.exports = {
 		await set({ winStyle: 'system', winOrder: 'system', winSize: 100 });
 		t.check('кнопки окна: по умолчанию вид и порядок системные', (await b.tb.ev(`document.body.dataset.winstyle`)) === 'flat');
 
-		// Кнопки движения: «вперёд» справа от адресной строки рисуется стрелкой с загибом, «назад» остаётся прежней
-		t.check('по умолчанию кнопка настроек левее кнопок движения', defLay.toolbar.indexOf('settings') < defLay.toolbar.indexOf('back'), defLay.toolbar);
-		const plain = await b.tb.ev(`document.getElementById('forward').innerHTML`);
-		const moved = { ...defLay, toolbar: defLay.toolbar.filter((x) => x !== 'forward') };
-		moved.toolbar.splice(moved.toolbar.indexOf('m:address') + 1, 0, 'forward');
-		await set({ btnLayout: moved });
-		const turned = await b.tb.ev(`({ f: document.getElementById('forward').innerHTML, back: document.getElementById('back').innerHTML })`);
-		t.check('«вперёд» по другую сторону от адресной строки — стрелка с загибом, «назад» не меняется', turned.f !== plain && /a5 5/.test(turned.f) && !/a5 5/.test(turned.back), turned);
+		// Список кнопок в настройках: шестерёнка стоит левее кнопок «назад/вперёд по панели», а та из них, что перебросит
+		// кнопку на другой край панели, нарисована стрелкой с загибом (у остальных обычные стрелки)
+		const withClock = { ...defLay, toolbar: [...defLay.toolbar.filter((x) => x !== 'clock'), 'clock'], hidden: defLay.hidden.filter((x) => x !== 'clock') };
+		await set({ btnLayout: withClock });
+		await b.go('problet://settings/', 1200);
+		await b.fe(`([...d.getElementById('cats').children].find(c => /Панели/.test(c.textContent)).click(), 1)`);
+		const rows = await b.fe(`(() => {
+			const out = {};
+			for (const row of d.querySelectorAll('#btn-lists .prow')) {
+				const name = row.firstElementChild.textContent.trim();
+				const kids = [...row.children];
+				const mv = kids.filter((k) => /по панели|В конец|В начало/.test(k.title));
+				out[name] = { gear: kids.findIndex((k) => k.dataset && k.dataset.opts), first: kids.indexOf(mv[0]), titles: mv.map((k) => k.title), turned: mv.map((k) => /a5 5/.test(k.innerHTML)) };
+			}
+			return out;
+		})()`);
+		const clk = rows['Часы'];
+		const mid = rows['Обновить страницу'];
+		t.check('шестерёнка настроек кнопки левее кнопок движения', clk && clk.gear >= 0 && clk.gear < clk.first, clk);
+		t.check('кнопка в конце панели: «вперёд» с загибом, «назад» обычная', clk && clk.turned[1] === true && clk.turned[0] === false && clk.titles[1] === 'В начало панели', clk);
+		t.check('кнопка посередине: обе стрелки обычные', mid && !mid.turned[0] && !mid.turned[1], mid);
+		const firstRow = rows['Назад'];
+		t.check('кнопка в начале панели: «назад» с загибом, «вперёд» обычная', firstRow && firstRow.turned[0] === true && firstRow.turned[1] === false && firstRow.titles[0] === 'В конец панели', firstRow);
 		await set({ btnLayout: defLay });
-		t.check('кнопки вернулись на одну сторону — вид прежний', (await b.tb.ev(`document.getElementById('forward').innerHTML`)) === plain);
+		t.check('вид кнопок панели браузера не менялся', !/a5 5/.test(await b.tb.ev(`document.getElementById('forward').innerHTML + document.getElementById('back').innerHTML`)));
 		// Новая вкладка — инкогнито
 		await b.go('problet://settings/', 800);
 		await b.fe(`([...d.getElementById('cats').children].find(c => /Панели/.test(c.textContent)).click(), 1)`);

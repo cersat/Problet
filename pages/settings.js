@@ -417,7 +417,6 @@ window.addEventListener('focus', async () => {
 
 function renderPanels() {
 	if (!recording) renderHotkeys(); // у своих кнопок есть клавиши
-	const glyphs = [PROBLET_ICONS.arrow(current.arrows, 'back', { size: 16 }), PROBLET_ICONS.arrow(current.arrows, 'forward', { size: 16 })];
 	const order = current.panelOrder;
 	const box = $('panel-order');
 	box.textContent = '';
@@ -492,6 +491,18 @@ function renderPanels() {
 				});
 			});
 			row.append(sel);
+			let opts = null;
+			if (BTN_OPTIONS[id]) {
+				const gear = moveButton(ico('settings'), 'Настройки кнопки', false, () => {
+					if (optsOpen.has(id)) optsOpen.delete(id);
+					else optsOpen.add(id);
+					renderPanels();
+				});
+				gear.dataset.opts = id;
+				gear.classList.toggle('on', optsOpen.has(id));
+				row.append(gear);
+				if (optsOpen.has(id)) opts = buttonOptions(id);
+			}
 			if (key !== 'hidden') {
 				// Панель по кругу: «вперёд» с последнего места отправляет кнопку в начало, «назад» с первого — в конец.
 				// Главные элементы панели (вкладки, адрес и т. п.) остаются на своих местах, круг идёт по остальным
@@ -506,19 +517,11 @@ function renderPanels() {
 					saveLayout({ btnLayout: next });
 				};
 				const alone = L[key].filter((x) => !MAIN_NAMES[x]).length < 2;
-				row.append(moveButton(glyphs[0], 'Назад по панели', alone, () => swap(-1)), moveButton(glyphs[1], 'Вперёд по панели', alone, () => swap(1)));
-			}
-			let opts = null;
-			if (BTN_OPTIONS[id]) {
-				const gear = moveButton(ico('settings'), 'Настройки кнопки', false, () => {
-					if (optsOpen.has(id)) optsOpen.delete(id);
-					else optsOpen.add(id);
-					renderPanels();
-				});
-				gear.dataset.opts = id;
-				gear.classList.toggle('on', optsOpen.has(id));
-				row.append(gear);
-				if (optsOpen.has(id)) opts = buttonOptions(id);
+				// Кнопка, которая перебросит на другой край панели, рисуется стрелкой с загибом (одновременно у обеих такого не бывает: тогда кнопка одна и они выключены)
+				const turnBack = !alone && i === first;
+				const turnForward = !alone && i === last;
+				const g = (dir, turn) => PROBLET_ICONS.arrow(current.arrows, dir, { size: 16 }, turn);
+				row.append(moveButton(g('back', turnBack), turnBack ? 'В конец панели' : 'Назад по панели', alone, () => swap(-1)), moveButton(g('forward', turnForward), turnForward ? 'В начало панели' : 'Вперёд по панели', alone, () => swap(1)));
 			}
 			if (custom) {
 				const edit = moveButton(ico('edit'), 'Изменить кнопку', false, () => openCustom(custom));
