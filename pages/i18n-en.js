@@ -1621,6 +1621,8 @@
 		["Свой: закрыть, развернуть, свернуть", "Custom: close, maximize, minimize"],
 		["Других браузеров на этом компьютере не найдено", "No other browsers found on this computer"],
 		["Сеть", "Network"],
+		["Не закрывать таблицу после выбора символа", "Keep the table open after picking a symbol"],
+		["Окошко остаётся открытым, пока не нажмёшь вне его: так можно вставить несколько символов подряд", "The window stays open until you click outside it, so you can insert several symbols in a row"],
 	];
 	if (typeof module !== 'undefined' && module.exports) module.exports = PAIRS;
 	else root.PROBLET_EN = PAIRS;

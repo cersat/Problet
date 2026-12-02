@@ -352,8 +352,15 @@ function insertTextInto(wc, text) {
 		wc.insertText(text);
 		return;
 	}
-	const frame = wc.focusedFrame || wc.mainFrame;
-	if (frame) frame.executeJavaScript('document.execCommand("insertText", false, ' + JSON.stringify(String(text)) + ')').catch(() => {});
+	const run = 'document.execCommand("insertText", false, ' + JSON.stringify(String(text)) + ')';
+	// Внутренние страницы (блокнот и др.) живут во вложенном окне панели: вводить надо в том окне, где курсор стоит в поле
+	const editing = '(() => { const a = document.activeElement; return !!a && (a.isContentEditable || /^(INPUT|TEXTAREA)$/.test(a.tagName)); })()';
+	if (!wc.mainFrame) wc = win.webContents; // у внутренней страницы нет своего окна: она лежит внутри панели браузера
+	const frames = (wc.mainFrame && wc.mainFrame.framesInSubtree) || [];
+	Promise.all(frames.map((f) => f.executeJavaScript(editing).catch(() => false))).then((found) => {
+		const frame = frames.find((f, i) => found[i]) || wc.focusedFrame || wc.mainFrame;
+		if (frame) frame.executeJavaScript(run).catch(() => {});
+	});
 }
 const isNewTab = (url) => String(url).startsWith('problet://newtab');
 
@@ -1318,6 +1325,8 @@ function wireTab(tab) {
 		if (win && !win.isDestroyed() && tabs.includes(tab) && tab.view.webContents === wc) closeTab(tab.id);
 	});
 	wc.on('before-input-event', hotkeys);
+	wc.on('enter-html-full-screen', () => { tab.htmlFs = true; });
+	wc.on('leave-html-full-screen', () => { tab.htmlFs = false; });
 	wc.on('context-menu', (_e, params) => showPageMenu(tab, params));
 	extapi.hookNavigation(wc);
 	wc.on('found-in-page', (_e, result) => {
@@ -2478,8 +2487,23 @@ function hotkeyMap() {
 	return map;
 }
 
+// Страница вошла в полный экран (видео и т.п.): выйти из него можно клавишами Esc и F11, откуда бы они ни пришли (с самой страницы или из панели)
+function exitHtmlFullscreen() {
+	let any = false;
+	for (const t of tabs) {
+		if (!t.htmlFs || t.view.virtual || t.view.webContents.isDestroyed()) continue;
+		any = true;
+		t.view.webContents.executeJavaScript('document.fullscreenElement && document.exitFullscreen()', true).catch(() => {});
+	}
+	return any;
+}
+
 function hotkeys(event, input) {
 	if (input.type !== 'keyDown') return;
+	if ((input.key === 'Escape' || input.key === 'F11') && !input.control && !input.alt && !input.meta && exitHtmlFullscreen()) {
+		event.preventDefault();
+		return;
+	}
 	if (capturingHotkey) {
 		const cur = activeContents();
 		if (cur && cur.getURL().startsWith('problet://settings')) return;
@@ -3986,10 +4010,11 @@ const ipcSpaces = require('./ipc-spaces')(m);
 handle('chars:pick', (ch) => {
 	if (typeof ch !== 'string' || !ch || ch.length > 8) return;
 	const toolbar = panelReturn === 'toolbar';
-	closePanel();
+	const keep = !!((settings().btnOptions || {}).chars || {}).keep;
+	if (!keep) closePanel();
 	const wc = toolbar ? win.webContents : activeContents();
 	if (!wc || wc.isDestroyed()) return;
-	focusWc(wc);
+	if (!keep) focusWc(wc);
 	insertTextInto(wc, ch);
 });
 
@@ -4772,6 +4797,7 @@ function createWindow() {
 
 	// Страницы должны подстраиваться под окно при любом изменении размера: перетаскивание, разворачивание, полный экран
 	for (const ev of ['resize', 'maximize', 'unmaximize', 'restore', 'enter-full-screen', 'leave-full-screen']) win.on(ev, layout);
+	win.on('leave-full-screen', exitHtmlFullscreen);
 	win.contentView.on('bounds-changed', layout);
 	win.on('resize', closePanel);
 	win.on('close', saveSession);

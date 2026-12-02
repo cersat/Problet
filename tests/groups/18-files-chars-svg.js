@@ -78,6 +78,41 @@ module.exports = {
 			const val = await login.ev(`document.getElementById('l').value`);
 			t.check('выбранный символ вставился в поле страницы без ошибки', r === 'ok' && val === '→', [r, val]);
 		}
+		// Во встроенный блокнот символы и эмодзи тоже вставляются (внутренняя страница лежит внутри панели браузера)
+		const popupOf = async () => {
+			for (const tg of (await b.targets()).filter((x) => x.url.includes('chars') && x.url.includes('popup=1'))) {
+				const c = await require('../lib/browser').connect(tg);
+				if ((await c.ev('document.visibilityState').catch(() => 'hidden')) === 'visible') return c;
+				c.close();
+			}
+			return null;
+		};
+		await b.go('problet://notepad/', 1500);
+		await b.fe(`(d.getElementById('editor').focus(), 1)`);
+		await b.tb.ev(`document.getElementById('chars').click()`);
+		await t.sleep(1200);
+		let pp = await popupOf();
+		if (pp) {
+			await pp.ev(`problet.charPick('😀').then(() => 1)`);
+			await t.sleep(700);
+			t.check('эмодзи вставился в блокнот', (await b.fe(`d.getElementById('editor').textContent`)).includes('😀'));
+			t.check('по умолчанию окошко после выбора закрывается', (await popupOf()) === null);
+		} else t.check('окошко таблицы над блокнотом открылось', false);
+		// Настройка «не закрывать»: окошко остаётся, символы вставляются подряд
+		await b.fe(`w.problet.setSettings({ btnOptions: { chars: { keep: true } } })`);
+		await b.fe(`(d.getElementById('editor').focus(), 1)`);
+		await b.tb.ev(`document.getElementById('chars').click()`);
+		await t.sleep(1200);
+		pp = await popupOf();
+		if (pp) {
+			await pp.ev(`problet.charPick('→').then(() => 1)`);
+			await t.sleep(500);
+			await pp.ev(`problet.charPick('€').then(() => 1)`);
+			await t.sleep(500);
+			const txt = await b.fe(`d.getElementById('editor').textContent`);
+			t.check('с настройкой окошко остаётся открытым, символы вставляются подряд', txt.includes('→') && txt.includes('€') && (await popupOf()) !== null, txt);
+		} else t.check('окошко таблицы открылось с настройкой', false);
+		await b.fe(`w.problet.setSettings({ btnOptions: { chars: { keep: false } } })`);
 		t.check('без ошибок в консоли', b.errors.length === 0, b.errors.slice(0, 5));
 	},
 };

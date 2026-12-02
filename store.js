@@ -167,7 +167,7 @@ const BTN_OPTIONS = {
 	downloads: { highlight: [false, 'bool'], count: [false, 'bool'] },
 	reload: { hard: [false, 'bool'] },
 	newtab: { incognito: [false, 'bool'] },
-	chars: { names: [false, 'bool'] },
+	chars: { names: [false, 'bool'], keep: [false, 'bool'] },
 };
 // strict: при сохранении из настроек кривое значение — ошибка, при чтении файла — значение по умолчанию
 function cleanBtnOptions(raw, strict) {

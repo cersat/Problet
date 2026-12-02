@@ -110,5 +110,25 @@ module.exports = {
 		const got = JSON.parse(await pgs.ev('document.title'));
 		t.check('problet с настоящей системой есть уже у первого скрипта страницы, при маскировке и скрытии системы', got.p && got.p.isProblet === true && got.p.os === want && got.p.arch === process.arch && plat === 'Win32' && got.i === false, { got, plat });
 		await bs.quit();
+
+		// Страница в полноэкранном режиме: из него выходят по Esc и F11
+		const bf = await t.browser();
+		await bf.go(base + '/a', 1500);
+		const pf = await bf.page((u) => u === base + '/a');
+		const full = async () => {
+			await pf.send('Runtime.evaluate', { expression: 'document.documentElement.requestFullscreen()', userGesture: true, awaitPromise: true });
+			await t.sleep(900);
+			return pf.ev('!!document.fullscreenElement');
+		};
+		await bf.activate();
+		t.check('страница входит в полный экран', (await full()) === true);
+		bf.x('key', 'Escape');
+		await t.sleep(900);
+		t.check('Esc выводит страницу из полного экрана', (await pf.ev('!!document.fullscreenElement')) === false);
+		await full();
+		bf.x('key', 'F11');
+		await t.sleep(900);
+		t.check('F11 выводит страницу из полного экрана', (await pf.ev('!!document.fullscreenElement')) === false);
+		await bf.quit();
 	},
 };
