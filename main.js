@@ -1212,18 +1212,19 @@ function clearSplit() {
 	if (!split) return;
 	const old = split;
 	split = null;
+	scheduleSession();
 	for (const id of [old.a, old.b]) {
 		const t = tabs.find((x) => x.id === id);
 		if (t && t.id !== activeId) t.view.setVisible(false);
 	}
 	layout();
 }
-function startSplit(otherId) {
-	const a = activeTab();
+function startSplit(otherId, firstId, ratio) {
+	const a = firstId ? tabs.find((t) => t.id === firstId) : activeTab();
 	const b = tabs.find((t) => t.id === otherId);
 	if (!a || !b || a === b || a.view.virtual || b.view.virtual || a.hidden || b.hidden) return false;
 	clearSplit();
-	split = { a: a.id, b: b.id, ratio: 0.5 };
+	split = { a: a.id, b: b.id, ratio: ratio || 0.5 };
 	for (const t of [a, b]) {
 		if (t.splitFocus || !t.view.webContents) continue;
 		t.splitFocus = true;
@@ -1234,6 +1235,7 @@ function startSplit(otherId) {
 	activateTab(b.id); // выгруженная страница подгружается
 	activateTab(a.id);
 	layout();
+	scheduleSession();
 	return true;
 }
 ipcMain.on('split:move', (e, x) => {
@@ -1244,6 +1246,7 @@ ipcMain.on('split:move', (e, x) => {
 		split.ratio = Math.min(0.85, Math.max(0.15, (x - win.getContentBounds().x - p.x - SPLIT_GAP / 2) / Math.max(1, p.width - SPLIT_GAP)));
 	}
 	layout();
+	scheduleSession();
 });
 
 ipcMain.on('split:end', (e) => {
@@ -1280,6 +1283,7 @@ function saveSession() {
 		active: Math.max(0, kept.findIndex((t) => t.id === activeId)),
 		spaces,
 		space: currentSpace,
+		split: split ? { a: kept.findIndex((t) => t.id === split.a), b: kept.findIndex((t) => t.id === split.b), ratio: split.ratio } : null,
 	});
 }
 
@@ -1880,15 +1884,25 @@ function openStartupTabs() {
 
 	// Вкладки прошлой сессии, кроме открытой, подгружаются только когда на них перейдут
 	startingUp = true;
-	list.forEach((item, i) => createTab(item.url, {
+	const made = list.map((item, i) => createTab(item.url, {
 		activate: i === active,
-		lazy: !!item.restored && i !== active && s.freezeStart,
+		lazy: !!item.restored && i !== active && s.freezeStart && !vtab.isVirtualUrl(item.url), // внутренние страницы браузера лёгкие и грузятся сразу
 		title: item.title,
 		icon: item.icon,
 		pinned: !!item.pinned,
 		space: item.space,
 	}));
 	startingUp = false;
+	// Тайлинг прошлой сессии: обе вкладки на месте, значит, они снова рядом
+	if (s.startup === 'session' && saved.split) {
+		const a = made[saved.split.a];
+		const b = made[saved.split.b];
+		const back = activeId;
+		if (a && b && !a.view.virtual && !b.view.virtual) {
+			startSplit(b.id, a.id, saved.split.ratio);
+			if (back !== activeId && tabs.some((t) => t.id === back)) activateTab(back);
+		}
+	}
 }
 
 // ---------- Обновление открытых страниц браузера при изменении данных ----------

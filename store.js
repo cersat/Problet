@@ -633,7 +633,13 @@ function sanitizeSession(raw) {
 	if (!spaces.length) spaces.push({ id: DEFAULT_SPACE, name: 'Основное' });
 	for (const t of tabs) if (!spaces.some((x) => x.id === t.space)) t.space = spaces[0].id;
 	const space = spaces.some((x) => x.id === r.space) ? r.space : spaces[0].id;
-	return { tabs, active, spaces, space };
+	// Тайлинг: номера двух вкладок в списке и доля ширины первой
+	const sp = r.split && typeof r.split === 'object' ? r.split : null;
+	const ia = sp ? Math.floor(Number(sp.a)) : -1;
+	const ib = sp ? Math.floor(Number(sp.b)) : -1;
+	const ok = (i) => Number.isInteger(i) && i >= 0 && i < tabs.length;
+	const split = ok(ia) && ok(ib) && ia !== ib ? { a: ia, b: ib, ratio: Math.min(0.85, Math.max(0.15, Number(sp.ratio) || 0.5)) } : null;
+	return { tabs, active, spaces, space, split };
 }
 
 // Окно: место, размер (в обычном режиме) и режим; quiet — запуститься без захвата фокуса (перезапуск после обновления, когда окно было в фоне)

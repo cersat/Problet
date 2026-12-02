@@ -12,8 +12,15 @@ module.exports = {
 		fs.mkdirSync(path.join(dir, 'вложенная'), { recursive: true });
 		fs.writeFileSync(path.join(dir, 'заметка.txt'), 'текст');
 		fs.writeFileSync(path.join(dir, 'рисунок.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="red"/></svg>');
-		const b = await t.browser();
+		// Закладки файлового менеджера системы (GTK) показываются в боковой панели проводника
+		const home = path.join(t.dir, 'home');
+		fs.mkdirSync(path.join(home, '.config', 'gtk-3.0'), { recursive: true });
+		fs.writeFileSync(path.join(home, '.config', 'gtk-3.0', 'bookmarks'), 'file://' + encodeURI(dir) + ' Моя закладка\nsftp://server.test/data Сервер\nfile:///нет-такой-папки Пропавшая\n');
+		const b = await t.browser({ env: { ...t.env, HOME: home } });
 		await b.go(dir, 1500);
+		const pl = await b.fe(`w.problet.filesPlaces()`);
+		t.check('проводник: закладки системы в боковой панели (чужие и неподключённые не показываются)', process.platform !== 'linux' || (pl.bookmarks.length === 1 && pl.bookmarks[0].name === 'Моя закладка' && pl.bookmarks[0].path === dir), pl.bookmarks);
+		t.check('проводник: список сети есть', Array.isArray(pl.network));
 		let s = await b.st();
 		t.check('путь к папке открывает проводник', /problet:\/\/files/.test(s.addr) || /files/.test(s.src || ''), s);
 		const names = await b.fe(`[...d.querySelectorAll('#list .row, #list [data-path], .row')].map(e => e.textContent)`);

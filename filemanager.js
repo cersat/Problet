@@ -109,7 +109,54 @@ function places() {
 			}
 		}
 	}
-	return { places: out, drives, pins: pins().filter((p) => isDir(p.path)), trash: process.platform !== 'darwin' };
+	const net = process.platform === 'linux' ? gvfsMounts() : [];
+	return { places: out, drives, pins: pins().filter((p) => isDir(p.path)), bookmarks: process.platform === 'linux' ? gtkBookmarks(net) : [], network: net, trash: process.platform !== 'darwin' };
+}
+
+// Сетевые папки на Linux: файловый менеджер системы (GVFS) подключает их как папки в /run/user/<id>/gvfs
+const gvfsDir = () => path.join('/run/user', String(process.getuid ? process.getuid() : 0), 'gvfs');
+function gvfsMounts() {
+	let names = [];
+	try {
+		names = fs.readdirSync(gvfsDir());
+	} catch (e) {
+		return [];
+	}
+	return names.map((n) => {
+		const kv = Object.fromEntries(n.split(':').slice(1).join(':').split(',').map((x) => x.split('=')).filter((x) => x.length === 2));
+		const host = kv.host || kv.server || '';
+		const label = n.split(':')[0].replace('-share', '') + ' ' + (kv.share ? host + '/' + kv.share : (kv.user ? kv.user + '@' : '') + host);
+		return { name: decodeURIComponent(label.trim()), path: path.join(gvfsDir(), n), icon: 'globe' };
+	});
+}
+
+// Закладки файлового менеджера системы (GTK): строки «адрес имя»; сетевые адреса открываются, если эта папка уже подключена
+function gtkBookmarks(mounts) {
+	const out = [];
+	for (const file of [path.join(os.homedir(), '.config', 'gtk-3.0', 'bookmarks'), path.join(os.homedir(), '.gtk-bookmarks')]) {
+		let text = '';
+		try {
+			text = fs.readFileSync(file, 'utf8');
+		} catch (e) { continue; }
+		for (const line of text.split(/\r?\n/)) {
+			const m = /^(\S+)(?:\s+(.*))?$/.exec(line.trim());
+			if (!m) continue;
+			let u;
+			try {
+				u = new URL(m[1]);
+			} catch (e) { continue; }
+			let p = '';
+			if (u.protocol === 'file:') p = decodeURIComponent(u.pathname);
+			else {
+				const scheme = u.protocol.replace(':', '');
+				const mount = mounts.find((x) => path.basename(x.path).startsWith(scheme) && path.basename(x.path).includes('host=' + u.hostname));
+				if (mount) p = path.join(mount.path, decodeURIComponent(u.pathname));
+			}
+			if (!p || out.some((x) => x.path === p) || (u.protocol === 'file:' && !isDir(p))) continue;
+			out.push({ name: m[2] || path.basename(p) || p, path: p, icon: u.protocol === 'file:' ? 'bookmarks' : 'globe' });
+		}
+	}
+	return out.slice(0, 50);
 }
 
 const isDir = (p) => {

@@ -38,5 +38,27 @@ module.exports = {
 		await b.newTab(base + '/find?2', 1500);
 		pg = await b.page((u) => u === base + '/find?2');
 		t.check('куки обычного профиля пережили перезапуск', (await pg.ev('document.cookie')).includes('who='), await pg.ev('document.cookie'));
+
+		// Тайлинг (две страницы рядом) и внутренние страницы переживают перезапуск
+		await b.quit();
+		const fs = require('fs');
+		const file = require('path').join(b.dir, 'data.json');
+		const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+		const idx = (u) => data.session.tabs.findIndex((x) => x.url === u);
+		const ia = idx(base + '/a');
+		const ib = idx(base + '/b');
+		data.session.tabs.push({ url: 'problet://settings/', title: 'Настройки', icon: '', pinned: false, space: data.session.tabs[0].space });
+		data.session.active = ia;
+		data.session.split = { a: ia, b: ib, ratio: 0.3 };
+		fs.writeFileSync(file, JSON.stringify(data));
+		b = await t.browser({ keep: true });
+		await t.sleep(2500);
+		const layer = (await b.targets()).some((x) => /split\.html/.test(x.url));
+		t.check('тайлинг вернулся после перезапуска', layer && ia >= 0 && ib >= 0, [ia, ib]);
+		const pages = await b.st();
+		t.check('внутренняя страница из прошлой сессии не выгружена', !(await b.tb.ev(`[...document.querySelectorAll('#tabs .tab')].some((e) => /Настройки/.test(e.textContent) && e.classList.contains('frozen'))`)), pages.tabs);
+		await b.quit();
+		const after = JSON.parse(fs.readFileSync(file, 'utf8')).session;
+		t.check('тайлинг и пропорция сохраняются в сессии', after.split && Math.abs(after.split.ratio - 0.3) < 0.01 && after.tabs[after.split.a].url === base + '/a', after.split);
 	},
 };

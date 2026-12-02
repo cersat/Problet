@@ -55,7 +55,7 @@ function writeLauncher(appImage, iconSource, home, userData) {
 	fs.writeFileSync(file, [
 		'[Desktop Entry]', 'Type=Application', 'Name=Problet', 'GenericName=Веб-браузер', 'Comment=Браузер Problet',
 		'Exec=' + exec + ' %U', 'Icon=' + icon, 'Terminal=false', 'Categories=Network;WebBrowser;',
-		'MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;' + PMD_MIME + ';', 'StartupWMClass=Problet', '',
+		'MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;' + PMD_MIME + ';', 'StartupWMClass=problet', '',
 	].join('\n'));
 	fs.chmodSync(file, 0o755);
 	registerPmd(home);

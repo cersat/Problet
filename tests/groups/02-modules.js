@@ -118,6 +118,15 @@ module.exports = {
 		}
 		{
 			const st = stub.fresh('store.js');
+			st.setSession({ tabs: [{ url: 'https://a.test/' }, { url: 'https://b.test/' }], active: 0, split: { a: 1, b: 0, ratio: 0.2 } });
+			const sp = st.getSession().split;
+			t.check('сессия: тайлинг сохраняется (номера вкладок и доля)', sp && sp.a === 1 && sp.b === 0 && sp.ratio === 0.2, sp);
+			st.setSession({ tabs: [{ url: 'https://a.test/' }], active: 0, split: { a: 0, b: 5, ratio: 0.5 } });
+			t.check('сессия: тайлинг с несуществующей вкладкой отбрасывается', st.getSession().split === null);
+			const home = fs.mkdtempSync(path.join(require('os').tmpdir(), 'pl-home-'));
+			const wl = require('../../desktop').writeLauncher('/tmp/x.AppImage', path.join(__dirname, '..', '..', 'icon.png'), home, path.join(home, 'ud'));
+			const dt = fs.readFileSync(wl.file, 'utf8');
+			t.check('ярлык: StartupWMClass совпадает с классом окна (problet)', /^StartupWMClass=problet$/m.test(dt), dt);
 			st.setSettings({ btnOptions: { winctl: {} } });
 			const w0 = st.getSettings().btnOptions.winctl;
 			t.check('кнопки окна: настройки по умолчанию', w0.style === 'system' && w0.order === 'system' && w0.size === 100, w0);
