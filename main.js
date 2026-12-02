@@ -2456,6 +2456,9 @@ const ACTION_RUN = {
 		if (tab) saveOfflineNotify(tab);
 	},
 	notepad: () => openInternal('notepad'),
+	fullscreen: () => {
+		if (!exitHtmlFullscreen() && win) win.setFullScreen(!win.isFullScreen());
+	},
 	split: () => {
 		if (split) return clearSplit();
 		const cur = activeTab();
@@ -2488,8 +2491,14 @@ function hotkeyMap() {
 }
 
 // Страница вошла в полный экран (видео и т.п.): выйти из него можно клавишами Esc и F11, откуда бы они ни пришли (с самой страницы или из панели)
+let winHtmlFs = false;
 function exitHtmlFullscreen() {
 	let any = false;
+	// Встроенная страница в панели браузера (в её окне) тоже может развернуть что-то на весь экран
+	if (winHtmlFs && win && !win.isDestroyed()) {
+		any = true;
+		win.webContents.executeJavaScript('document.fullscreenElement && document.exitFullscreen()', true).catch(() => {});
+	}
 	for (const t of tabs) {
 		if (!t.htmlFs || t.view.virtual || t.view.webContents.isDestroyed()) continue;
 		any = true;
@@ -2500,7 +2509,7 @@ function exitHtmlFullscreen() {
 
 function hotkeys(event, input) {
 	if (input.type !== 'keyDown') return;
-	if ((input.key === 'Escape' || input.key === 'F11') && !input.control && !input.alt && !input.meta && exitHtmlFullscreen()) {
+	if (input.key === 'Escape' && !input.control && !input.alt && !input.meta && exitHtmlFullscreen()) {
 		event.preventDefault();
 		return;
 	}
@@ -4798,6 +4807,8 @@ function createWindow() {
 	// Страницы должны подстраиваться под окно при любом изменении размера: перетаскивание, разворачивание, полный экран
 	for (const ev of ['resize', 'maximize', 'unmaximize', 'restore', 'enter-full-screen', 'leave-full-screen']) win.on(ev, layout);
 	win.on('leave-full-screen', exitHtmlFullscreen);
+	win.webContents.on('enter-html-full-screen', () => { winHtmlFs = true; });
+	win.webContents.on('leave-html-full-screen', () => { winHtmlFs = false; });
 	win.contentView.on('bounds-changed', layout);
 	win.on('resize', closePanel);
 	win.on('close', saveSession);

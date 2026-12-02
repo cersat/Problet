@@ -710,6 +710,7 @@ body[data-tabs="left"] .tabbar .winctl button, body[data-tabs="right"] .tabbar .
 /* ---------- Вид кнопок окна: размер (--ws) и стили problet, circles ---------- */
 
 .winctl button { width: calc(44px * var(--ws, 1)); }
+.winctl button svg { width: calc(12px * var(--ws, 1)); height: calc(12px * var(--ws, 1)); }
 
 body[data-winstyle="problet"] .winctl { align-items: center; gap: 4px; padding: 0 8px; }
 body[data-winstyle="problet"] .winctl button,

@@ -25,6 +25,7 @@
 		{ id: 'saveOffline', label: 'Сохранить страницу для офлайна', key: 'Ctrl+Alt+S' },
 		{ id: 'offlinePage', label: 'Сохранённые страницы', key: '' },
 		{ id: 'split', label: 'Разделить экран (две страницы рядом)', key: 'Ctrl+Alt+V' },
+		{ id: 'fullscreen', label: 'Полный экран (окно); из полного экрана страницы — выход', key: 'F11' },
 		{ id: 'notepad', label: 'Блокнот', key: 'Ctrl+Alt+N' },
 		{ id: 'passwords', label: 'Пароли', key: 'Ctrl+Shift+K' },
 		{ id: 'settings', label: 'Настройки', key: 'Ctrl+,' },

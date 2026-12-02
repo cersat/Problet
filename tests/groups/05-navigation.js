@@ -129,6 +129,15 @@ module.exports = {
 		bf.x('key', 'F11');
 		await t.sleep(900);
 		t.check('F11 выводит страницу из полного экрана', (await pf.ev('!!document.fullscreenElement')) === false);
+		// Сама по себе F11 разворачивает окно на весь экран и возвращает обратно
+		const wide = () => bf.tb.ev(`outerWidth >= screen.width && outerHeight >= screen.height`);
+		const before = await wide();
+		bf.x('key', 'F11');
+		await t.sleep(1200);
+		const during = await wide();
+		bf.x('key', 'F11');
+		await t.sleep(1200);
+		t.check('F11 включает и выключает полный экран окна', during === true && (await wide()) === before, [before, during]);
 		await bf.quit();
 	},
 };

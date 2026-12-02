@@ -1348,6 +1348,7 @@
 		['Переменный промежуток 5', 'Flexible spacer 5'],
 		['Блокнот', 'Notepad'],
 		['Блокнот (Ctrl+Alt+N)', 'Notepad (Ctrl+Alt+N)'],
+		['Полный экран (окно); из полного экрана страницы — выход', 'Full screen (window); exits page full screen'],
 		['Разделить экран (две страницы рядом)', 'Split the screen (two pages side by side)'],
 		['Открывать текстовые файлы в блокноте Problet', 'Open text files in the Problet notepad'],
 		['Показывать названия символов вместо Unicode-кода', 'Show character names instead of Unicode codes'],

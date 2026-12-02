@@ -218,6 +218,9 @@ module.exports = {
 		}
 		t.check('кнопки окна: порядок с повтором отклоняется', bad);
 		await win({ style: 'system', order: 'system', size: 100 });
+		await win({ size: 200 });
+		t.check('размер кнопок окна меняет и значок', (await b.tb.ev(`getComputedStyle(document.querySelector('#win-min svg')).width`)) === '24px');
+		await win({ size: 100 });
 		t.check('кнопки окна: по умолчанию вид и порядок системные', (await b.tb.ev(`document.body.dataset.winstyle`)) === 'flat');
 		// У кнопки окон в списке кнопок есть шестерёнка с этими настройками
 		await b.go('problet://settings/', 1200);
