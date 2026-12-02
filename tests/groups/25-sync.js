@@ -109,6 +109,23 @@ module.exports = {
 			const out = await ap(`syncLogout()`);
 			t.check('выход очищает аккаунт на устройстве', !out.logged && !out.nick, out);
 			t.check('сервер получил выход', srv.calls.includes('POST /api/account/logout'), srv.calls.slice(-5));
+
+			// Режим без окна (--headless) с постоянным профилем: вход и синхронизация не роняют процесс, ключ лежит в файле без обращения к хранилищу ключей системы
+			const { spawn } = require('child_process');
+			const fs = require('fs');
+			const path = require('path');
+			const prof = path.join(t.dir, 'headless-sync');
+			const js = `window.problet.syncRegister('Head_1', 'password-1', 'password-1').then(() => window.problet.setSettings({ syncBookmarks: true })).then(() => window.problet.syncNow()).then((s) => JSON.stringify({ logged: s.logged, err: s.error || '', last: s.last > 0 }))`;
+			const res = await new Promise((resolve) => {
+				const p = spawn(require('../lib/browser').ELECTRON, [path.join(__dirname, '..', '..'), '--no-sandbox', '--headless', '--user-data-dir=' + prof, '--fetch=problet://settings/', '--wait=300', '--eval=' + js], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+				let out = '';
+				p.stdout.on('data', (d) => { out += d; });
+				const timer = setTimeout(() => p.kill('SIGKILL'), 60000);
+				p.on('exit', (code, sig) => { clearTimeout(timer); resolve({ code, sig, out }); });
+			});
+			const sj = (() => { try { return JSON.parse(fs.readFileSync(path.join(prof, 'sync.json'), 'utf8')); } catch (e) { return null; } })();
+			t.check('без окна: вход и синхронизация проходят, процесс не падает', res.code === 0 && !res.sig && /logged.{0,6}true/.test(res.out) && /last.{0,6}true/.test(res.out), res);
+			t.check('без окна: ключ аккаунта в файле без системного хранилища', sj && sj.encKey && !!sj.encKey.plain && !sj.encKey.sealed, sj && Object.keys(sj.encKey || {}));
 		} finally {
 			srv.close();
 		}

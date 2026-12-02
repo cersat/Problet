@@ -38,16 +38,28 @@ const deviceName = () => ({ win32: 'Windows', darwin: 'macOS', linux: 'Linux' }[
 
 // ---------- Хранение ----------
 
+// Системное хранилище ключей используем только там, где оно есть. Без окна (--headless) и на Linux без связки ключей
+// (нет D-Bus, служба без сессии) обращение к safeStorage запускает поиск связки, который по таймауту роняет процесс.
+function canSeal() {
+	if (require('./headless').enabled) return false;
+	try {
+		if (process.platform === 'linux' && ['basic_text', 'unknown'].includes(safeStorage.getSelectedStorageBackend())) return false;
+		return safeStorage.isEncryptionAvailable();
+	} catch (e) {
+		return false;
+	}
+}
+
 function wrapKey(buf) {
 	try {
-		if (safeStorage.isEncryptionAvailable()) return { sealed: safeStorage.encryptString(buf.toString('base64')).toString('base64') };
+		if (canSeal()) return { sealed: safeStorage.encryptString(buf.toString('base64')).toString('base64') };
 	} catch (e) { /* системного хранилища ключей нет */ }
 	return { plain: buf.toString('base64') };
 }
 
 function unwrapKey(o) {
 	try {
-		if (o && o.sealed) return Buffer.from(safeStorage.decryptString(Buffer.from(o.sealed, 'base64')), 'base64');
+		if (o && o.sealed && canSeal()) return Buffer.from(safeStorage.decryptString(Buffer.from(o.sealed, 'base64')), 'base64');
 		if (o && o.plain) return Buffer.from(o.plain, 'base64');
 	} catch (e) { /* ключ не расшифровался: нужно войти заново */ }
 	return null;

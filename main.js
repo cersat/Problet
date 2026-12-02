@@ -4951,7 +4951,7 @@ app.whenReady().then(() => {
 	setTimeout(backupIfDue, 30000);
 	setInterval(backupIfDue, 3600000);
 	updater.setChannel(settings().updateChannel);
-	if (!headless.enabled) sync.init({ store, vault, settings, off: () => safeMode, spaces: { get: syncedSpacesGet, apply: syncedSpacesApply }, tabs: { get: syncedTabsGet }, onApprovals: ipcSync.showApprovals });
+	sync.init({ store, vault, settings, off: () => safeMode, spaces: { get: syncedSpacesGet, apply: syncedSpacesApply }, tabs: { get: syncedTabsGet }, onApprovals: ipcSync.showApprovals });
 	if (!headless.enabled) updater.schedule(() => ({ every: settings().updateEvery, enabled: settings().autoUpdate, restart: settings().autoRestart, faster: settings().updateFaster, off: safeMode }));
 });
 function startHeadless() {

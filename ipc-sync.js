@@ -11,6 +11,7 @@ module.exports = function (m) {
 	const approvalSeen = new Set();
 	let approvalOpen = false;
 	function showApprovals(list) {
+		if (require('./headless').enabled) return; // без окна отвечать на запрос некому, а диалог без экрана ронял бы процесс
 		for (const a of list) {
 			if (approvalSeen.has(a.id)) continue;
 			approvalSeen.add(a.id);
