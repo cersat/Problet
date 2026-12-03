@@ -36,6 +36,55 @@ module.exports = {
 		t.check('безопасный режим подменяет настройки, но не сами сохранённые', store.isSafe() && store.rawSettings().language === 'en');
 		store.setSafe(false);
 
+		// ---------- Кнопки на панелях: без скрытых, копии, промежутки, надписи, значки ----------
+		const lay0 = store.getSettings().btnLayout;
+		const onPanels = (lay) => ['tabs', 'toolbar', 'bmbar', 'extra', 'side'].flatMap((k) => lay[k]);
+		t.check('кнопок «скрытых» нет: в раскладке только панели', !Object.hasOwn(lay0, 'hidden') && !onPanels(lay0).includes('darkpage') && onPanels(lay0).includes('flex'), lay0);
+		const withBtn = (id, key = 'toolbar') => ({ ...lay0, [key]: [...lay0[key], id] });
+		store.setSettings({ btnLayout: withBtn('clock') });
+		store.setSettings({ btnLayout: { ...store.getSettings().btnLayout, toolbar: [...store.getSettings().btnLayout.toolbar, 'clock~2', 'flex~3', 'gap', 'text', 'icon', 'reload~2'] } });
+		const lay1 = store.getSettings().btnLayout;
+		t.check('копии кнопок и промежутки ставятся на панель', ['clock', 'clock~2', 'flex~3', 'gap', 'text', 'icon', 'reload~2'].every((x) => lay1.toolbar.includes(x)), lay1.toolbar);
+		t.check('переменных промежутков на панели можно несколько', store.getSettings().btnLayout.toolbar.filter((x) => x.startsWith('flex')).length >= 1 && refuse(() => store.setSettings({ btnLayout: { ...lay1, tabs: [...lay1.tabs, 'flex~9', 'flex~8'] } })) === false);
+		t.check('кнопку на окно в одном экземпляре нельзя размножить', refuse(() => store.setSettings({ btnLayout: { ...lay1, toolbar: [...lay1.toolbar, 'spaces~2'] } })));
+		t.check('копия с номером 1 и неизвестный тип отклоняются', refuse(() => store.setSettings({ btnLayout: { ...lay1, toolbar: [...lay1.toolbar, 'clock~1'] } })) && refuse(() => store.setSettings({ btnLayout: { ...lay1, toolbar: [...lay1.toolbar, 'nothing'] } })));
+		const o1 = store.getSettings().btnOptions;
+		t.check('у копий часов, надписи и значка свои настройки', o1['clock~2'] && o1['clock~2'].tz === '' && o1.text.text === 'Текст' && o1.icon.svg === '' && !o1['reload~2'], Object.keys(o1));
+		store.setSettings({ btnOptions: { 'clock~2': { tz: 'UTC+4' }, 'text': { text: '  Привет  ' } } });
+		t.check('часовой пояс и надпись сохраняются у своего экземпляра', store.getSettings().btnOptions['clock~2'].tz === '+4' && store.getSettings().btnOptions.clock.tz === '' && store.getSettings().btnOptions.text.text === 'Привет');
+		t.check('пустая надпись и чужой рисунок отклоняются', refuse(() => store.setSettings({ btnOptions: { text: { text: '   ' } } })) && refuse(() => store.setSettings({ btnOptions: { icon: { svg: 'data:text/html;base64,AA==' } } })));
+		t.check('настройки кнопки, которой нет на панели, не принимаются', refuse(() => store.setSettings({ btnOptions: { 'clock~7': { tz: '+1' } } })));
+		store.setSettings({ btnLayout: { ...lay1, toolbar: lay1.toolbar.filter((x) => x !== 'clock~2') } });
+		t.check('у убранной копии настроек не остаётся', !Object.hasOwn(store.getSettings().btnOptions, 'clock~2'));
+		store.setSettings({ btnLayout: { ...store.getSettings().btnLayout, toolbar: store.getSettings().btnLayout.toolbar.filter((x) => x !== 'settings') } });
+		t.check('кнопки можно убрать совсем', !onPanels(store.getSettings().btnLayout).includes('settings'));
+		store.setSettings({ hotkeys: { ...store.getSettings().hotkeys, settings: '' } });
+		t.check('кнопку настроек без сочетания клавиш убрать нельзя: до настроек не добраться', onPanels(store.getSettings().btnLayout).includes('settings'));
+		store.setSettings({ hotkeys: {} });
+		const main = store.getSettings().btnLayout;
+		const noAddr = { ...main, toolbar: main.toolbar.filter((x) => x !== 'm:address') };
+		t.check('адресную строку, вкладки и закладки убрать нельзя', refuse(() => store.setSettings({ btnLayout: noAddr })) && refuse(() => store.setSettings({ btnLayout: { ...main, tabs: main.tabs.filter((x) => x !== 'm:tabs') } })) && refuse(() => store.setSettings({ btnLayout: { ...main, bmbar: main.bmbar.filter((x) => x !== 'm:bookmarks') } })));
+		t.check('главный элемент нельзя переселить на другую панель', refuse(() => store.setSettings({ btnLayout: { ...main, toolbar: main.toolbar.filter((x) => x !== 'm:address'), bmbar: [...main.bmbar, 'm:address'] } })));
+		const moved = { ...main, toolbar: ['m:address', ...main.toolbar.filter((x) => x !== 'm:address')] };
+		store.setSettings({ btnLayout: moved });
+		t.check('главный элемент можно двигать по панели', store.getSettings().btnLayout.toolbar[0] === 'm:address');
+		const moved2 = { ...main, toolbar: [...main.toolbar.filter((x) => x !== 'm:address'), 'm:address'] };
+		store.setSettings({ btnLayout: moved2 });
+		t.check('и ставить в конец', store.getSettings().btnLayout.toolbar.at(-1) === 'm:address');
+		// Убранная кнопка расширения не возвращается сама
+		const ext = 'x:' + 'a'.repeat(32);
+		store.setSettings({ btnLayout: { ...store.getSettings().btnLayout, toolbar: [...store.getSettings().btnLayout.toolbar, ext] } });
+		store.setSettings({ btnLayout: { ...store.getSettings().btnLayout, toolbar: store.getSettings().btnLayout.toolbar.filter((x) => x !== ext) }, extOff: [ext] });
+		t.check('убранная кнопка расширения запоминается', store.getSettings().extOff.join() === ext && refuse(() => store.setSettings({ extOff: 'x' })));
+		store.setSettings({ btnLayout: { ...store.getSettings().btnLayout, toolbar: [...store.getSettings().btnLayout.toolbar, ext] } });
+		t.check('поставленная обратно кнопка расширения из убранных уходит', store.getSettings().extOff.length === 0);
+		// Раскладка из версии со скрытыми кнопками
+		const legacyLay = { tabs: ['spaces', 'm:tabs', 'newtab', 'sp1', 'winctl'], toolbar: ['back', 'forward', 'reload', 'm:address', 'chars', 'bookmarks', 'passwords', 'history', 'downloads', 'settings', 'clock'], bmbar: ['m:bookmarks', 'sp3'], extra: [], side: [], hidden: ['sp2', 'sp4', 'sp5', 'notepad', 'darkpage', 'translate', 'date'] };
+		store.syncSettingsApply({ btnLayout: legacyLay });
+		const mig = store.getSettings().btnLayout;
+		t.check('старая раскладка: промежутки sp стали flex, скрытые убраны, пропавшая кнопка вернулась на место', !Object.hasOwn(mig, 'hidden') && mig.tabs.includes('flex') && mig.bmbar.includes('flex~3') && mig.toolbar.includes('clock') && !onPanels(mig).includes('darkpage') && !onPanels(mig).includes('notepad') && mig.toolbar.indexOf('update') === mig.toolbar.indexOf('m:address') + 1, mig);
+		store.setSettings({ btnLayout: lay0 });
+
 		// ---------- Закладки ----------
 		const bm = store.addBookmark({ url: 'https://example.com/', title: 'Пример' });
 		t.check('закладка добавляется', !!bm && store.bookmarksState().bookmarks.some((b) => b.url === 'https://example.com/'));

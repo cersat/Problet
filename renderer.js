@@ -45,22 +45,9 @@ let suggestOpen = false;
 let blurTimer = null;
 let dirty = false; // true, пока в поле текст, который ввёл сам пользователь
 
-back.addEventListener('click', () => problet.back());
-forward.addEventListener('click', () => problet.forward());
-reload.addEventListener('click', () => problet.reload());
 star.addEventListener('click', () => problet.toggleBookmark());
-document.getElementById('bookmarks').addEventListener('click', () => problet.openInternal('bookmarks'));
-document.getElementById('passwords').addEventListener('click', () => problet.openInternal('passwords'));
-document.getElementById('notepad').addEventListener('click', () => problet.openInternal('notepad'));
-document.getElementById('history').addEventListener('click', () => problet.openInternal('history'));
 document.getElementById('pwoffer').addEventListener('click', () => problet.pwOfferAccept());
 document.getElementById('zoom').addEventListener('click', () => problet.zoomReset());
-document.getElementById('downloads').addEventListener('click', () => problet.openInternal('downloads'));
-document.getElementById('darkpage').addEventListener('click', () => problet.darkPage());
-const translateBtn = document.getElementById('translate');
-translateBtn.addEventListener('click', () => problet.translatePage());
-document.getElementById('settings').addEventListener('click', () => problet.openInternal('settings'));
-document.getElementById('newtab').addEventListener('click', () => problet.newTab());
 // Курсор стоял в адресной строке до щелчка? Если окно получило фокус самим этим щелчком (человек пришёл со страницы), то нет: activeElement остаётся адресной строкой и после ухода на страницу
 let winFocusAt = 0;
 let addrAtDown = false;
@@ -69,19 +56,42 @@ const appletRect = (el) => {
 	const r = el.getBoundingClientRect();
 	return { x: r.left, y: r.top, width: r.width, height: r.height, addr: addrAtDown };
 };
-for (const kind of ['chars', 'spaces']) {
-	const btn = document.getElementById(kind);
-	btn.addEventListener('mousedown', (e) => {
-		e.preventDefault(); // кнопка не забирает курсор у адресной строки
-		addrAtDown = document.activeElement === address && Date.now() - winFocusAt > 300;
-	});
-	btn.addEventListener('click', () => problet.openApplet(kind, appletRect(btn)));
+// Что делает каждая кнопка. Копии кнопки (reload~2) делают то же самое, что и первая
+const OPEN_PAGE = ['bookmarks', 'passwords', 'notepad', 'history', 'downloads', 'settings'];
+const ACT = {
+	back: () => problet.back(),
+	forward: () => problet.forward(),
+	reload: () => problet.reload(),
+	translate: () => problet.translatePage(),
+	darkpage: () => problet.darkPage(),
+	newtab: () => problet.newTab(),
+};
+for (const name of OPEN_PAGE) ACT[name] = () => problet.openInternal(name);
+ACT.downloads = () => {
+	problet.openInternal('downloads');
+	document.getElementById('downloads').classList.remove('fresh'); // подсветка снимается и у копий: они повторяют первую кнопку
+};
+function wireButton(type, el) {
+	if (type === 'chars' || type === 'spaces') {
+		el.addEventListener('mousedown', (e) => {
+			e.preventDefault(); // кнопка не забирает курсор у адресной строки
+			addrAtDown = document.activeElement === address && Date.now() - winFocusAt > 300;
+		});
+		el.addEventListener('click', () => problet.openApplet(type, appletRect(el)));
+		return;
+	}
+	if (!ACT[type]) return;
+	el.addEventListener('click', () => ACT[type]());
+	if (type === 'newtab') {
+		el.addEventListener('contextmenu', (e) => {
+			e.preventDefault();
+			problet.newTabMenu();
+		});
+	}
 }
+for (const type of ['spaces', 'chars', ...Object.keys(ACT)]) wireButton(type, document.getElementById(type));
+const translateBtn = document.getElementById('translate');
 document.getElementById('safemode').addEventListener('click', () => problet.safeExit());
-document.getElementById('newtab').addEventListener('contextmenu', (e) => {
-	e.preventDefault();
-	problet.newTabMenu();
-});
 document.getElementById('win-min').addEventListener('click', () => problet.winMinimize());
 document.getElementById('win-max').addEventListener('click', () => problet.winMaximize());
 document.getElementById('win-close').addEventListener('click', () => problet.winClose());
@@ -325,7 +335,6 @@ problet.onDownloadsBusy((n) => {
 problet.onDownloadDone(() => {
 	if (opt('downloads').highlight) dlBtn.classList.add('fresh');
 });
-dlBtn.addEventListener('click', () => dlBtn.classList.remove('fresh'));
 
 // Действия по mousedown, чтобы они срабатывали, даже если список перерисовался между нажатием и отпусканием
 tabsEl.addEventListener('mousedown', (e) => {
@@ -451,7 +460,7 @@ function syncCustom(list) {
 			el.id = 'cb-' + c.id.slice(3);
 			el.className = 'custom-btn';
 			el.addEventListener('click', () => problet.customButton(c.id));
-			document.body.append(el); // на панель переедет в applyLayout
+			$id('holder').append(el); // на панель переедет в applyLayout
 			customEls.set(c.id, el);
 		}
 		el.textContent = '';
@@ -485,7 +494,7 @@ function syncExt(list) {
 				addrAtDown = document.activeElement === address && Date.now() - winFocusAt > 300;
 			});
 			b.addEventListener('click', () => problet.extClick(x.id, appletRect(b)));
-			document.body.append(b); // на панель переедет в applyLayout
+			$id('holder').append(b); // на панель переедет в applyLayout
 			extEls.set(id, b);
 		}
 		b.textContent = '';
@@ -498,7 +507,96 @@ function syncExt(list) {
 		} else b.textContent = x.letter || (x.name.trim()[0] || '?').toUpperCase();
 	}
 }
-const elFor = (id) => (id.startsWith('cb:') ? customEls.get(id) : id.startsWith('x:') ? extEls.get(id) : $id(id));
+// Кнопки-экземпляры: промежутки, надписи и значки создаются по списку из настроек (даже первая), копии остальных кнопок — тоже
+// (id вида reload~2). Копия повторяет первую кнопку: нажатие то же, вид и состояние зеркалятся
+const btnType = (id) => id.split('~')[0];
+const BTN_MADE = ['flex', 'gap', 'text', 'icon'];
+const BTN_CLONE = ['newtab', 'back', 'forward', 'reload', 'translate', 'darkpage', 'chars', 'bookmarks', 'passwords', 'notepad', 'history', 'downloads', 'settings'];
+const BTN_STATIC = ['spaces', 'winctl', 'update', 'clock', 'date', ...BTN_CLONE];
+const instEls = new Map();
+const mirrors = new Map();
+const ICON_BLANK = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14" rx="3.5"/></svg>';
+function copyState(base, el) {
+	el.className = base.className.replace(/\boff\b/g, '').trim();
+	el.disabled = base.disabled;
+	el.title = base.title;
+	if (base.dataset.count) el.dataset.count = base.dataset.count;
+	else delete el.dataset.count;
+	if (el.innerHTML !== base.innerHTML) el.innerHTML = base.innerHTML;
+}
+function mirrorOf(type) {
+	if (mirrors.has(type)) return;
+	const base = $id(type);
+	const watch = new MutationObserver(() => {
+		for (const [id, el] of instEls) if (btnType(id) === type) copyState(base, el);
+	});
+	watch.observe(base, { attributes: true, childList: true, subtree: true, characterData: true });
+	mirrors.set(type, watch);
+}
+function makeInstance(id) {
+	const type = btnType(id);
+	let el;
+	if (type === 'flex') {
+		el = document.createElement('div');
+		el.className = 'spacer';
+	} else if (type === 'gap') {
+		el = document.createElement('div');
+		el.className = 'gap';
+	} else if (type === 'text' || type === 'icon') {
+		el = document.createElement('span');
+		el.className = type === 'text' ? 'btn-text' : 'btn-icon';
+		el.setAttribute('translate', 'no'); // надпись и рисунок — данные пользователя
+	} else if (type === 'clock' || type === 'date') {
+		el = $id(type).cloneNode(false);
+		el.removeAttribute('id');
+		el.className = 'clock';
+		if (type === 'date') el.addEventListener('click', () => opt(id).calendar && problet.openCalendar());
+	} else {
+		const base = $id(type);
+		el = base.cloneNode(true);
+		el.removeAttribute('id');
+		el.removeAttribute('data-icon'); // значок в копии берётся у первой кнопки, а не из общего набора
+		wireButton(type, el);
+		mirrorOf(type);
+		copyState(base, el);
+	}
+	el.dataset.inst = id;
+	$id('holder').append(el);
+	return el;
+}
+// Надпись и рисунок зависят от настроек экземпляра
+function refreshInstance(id, el) {
+	const type = btnType(id);
+	if (type === 'text') {
+		const t = opt(id).text || '';
+		if (el.textContent !== t) el.textContent = t;
+	} else if (type === 'icon') {
+		const svg = opt(id).svg || '';
+		if (el.dataset.svg === svg && el.firstChild) return;
+		el.dataset.svg = svg;
+		el.textContent = '';
+		if (svg) {
+			const img = document.createElement('img');
+			img.src = svg;
+			img.alt = '';
+			el.append(img);
+		} else el.innerHTML = ICON_BLANK;
+	}
+}
+function syncInstances(L) {
+	const want = new Set();
+	for (const key of Object.keys(PANEL_EL)) for (const id of L[key]) if (id.includes('~') || BTN_MADE.includes(id)) want.add(id);
+	for (const [id, el] of instEls) {
+		if (want.has(id)) continue;
+		el.remove();
+		instEls.delete(id);
+	}
+	for (const id of want) {
+		if (!instEls.has(id)) instEls.set(id, makeInstance(id));
+		refreshInstance(id, instEls.get(id));
+	}
+}
+const elFor = (id) => (id.startsWith('cb:') ? customEls.get(id) : id.startsWith('x:') ? extEls.get(id) : instEls.get(id) || (BTN_MADE.includes(id) ? null : $id(id)));
 const PANEL_EL = { tabs: $id('tabbar'), toolbar: $id('toolbar'), bmbar, extra: $id('xbar'), side: $id('sidebar') };
 // Главный элемент каждой панели: вокруг него расставляются кнопки
 // Ручка растягивания панели вкладок: до двойного размера (по высоте, а сбоку по ширине)
@@ -570,15 +668,18 @@ function applyLayout(l) {
 	syncCustom(l.customButtons);
 	syncExt(l.extButtons || []);
 	const L = l.btnLayout;
+	syncInstances(L);
+	const placed = new Set();
 	for (const key of Object.keys(PANEL_EL)) {
 		const host = PANEL_EL[key];
 		const main = Object.keys(MAIN_EL).find((m) => L[key].includes(m));
 		// есть переменный промежуток — главный элемент панели не растягивается, свободное место занимает промежуток
-		host.classList.toggle('has-sp', L[key].some((id) => /^sp\d$/.test(id)));
+		host.classList.toggle('has-sp', L[key].some((id) => btnType(id) === 'flex'));
 		const want = [];
 		for (const id of L[key]) {
 			const el = id === main ? $id(MAIN_EL[id]) : elFor(id);
 			if (!el) continue; // кнопка расширения, которое ещё не загрузилось: появится со следующей раскладкой
+			placed.add(el);
 			if (id === 'winctl' && key === 'tabs' && p.strip) {
 				$id('titlebar').append(el);
 				el.classList.remove('off');
@@ -591,10 +692,8 @@ function applyLayout(l) {
 		// переставляем, только если порядок изменился: перенос ручки во время перетаскивания сбросил бы захват мыши
 		if (want.length !== host.children.length || want.some((el, i) => host.children[i] !== el)) host.append(...want);
 	}
-	for (const id of L.hidden) {
-		const el = elFor(id);
-		if (el) el.classList.add('off');
-	}
+	// Кнопки, которых нет ни на одной панели, лежат в запасе и нигде не видны
+	for (const el of [...BTN_STATIC.map($id), ...customEls.values(), ...extEls.values()]) if (!placed.has(el) && el.parentNode !== $id('holder')) $id('holder').append(el);
 	// Боковая панель выключена: её кнопки не показываются (список сохраняется, при включении они возвращаются)
 	if (!p.sidebar) {
 		for (const id of L.side) {
@@ -628,13 +727,18 @@ function applyLayout(l) {
 		: '<rect x="2.2" y="2.2" width="7.6" height="7.6"/>';
 	bmbar.classList.toggle('icons', !!l.bmOnlyIcons);
 	renderBar();
+	tickClock();
 	if (lastUpdate) showUpdate(lastUpdate);
 }
 
-// Часы и дата. Настройки кнопок (в «Панелях»): 12-часовой формат, секунды, другой часовой пояс; формат даты
+// Часы и дата. Настройки кнопок (в «Панелях»): 12-часовой формат, секунды, другой часовой пояс; формат даты.
+// У каждых часов и каждой даты (в том числе копий) настройки свои
 const clockEl = $id('clock');
 const dateEl = $id('date');
-const opt = (id) => ((layoutState && layoutState.btnOptions) || {})[id] || {};
+const opt = (id) => {
+	const o = (layoutState && layoutState.btnOptions) || {};
+	return o[id] || o[btnType(id)] || {};
+};
 // Время в часовом поясе «UTC±чч:мм» или местное, если пояс не задан
 function zoned(tz) {
 	const m = /^([+-])(\d{1,2})(?::(\d{2}))?$/.exec(tz || '');
@@ -648,26 +752,30 @@ const DATE_FORMATS = {
 	long: { day: 'numeric', month: 'long' },
 	full: { day: '2-digit', month: '2-digit', year: 'numeric' },
 };
+const timeEls = (type) => [[type, type === 'clock' ? clockEl : dateEl], ...[...instEls].filter(([id]) => btnType(id) === type)];
 function tickClock() {
-	const c = opt('clock');
-	const { d, utc } = zoned(c.tz);
-	const H = utc ? d.getUTCHours() : d.getHours();
-	const M = utc ? d.getUTCMinutes() : d.getMinutes();
-	const S = utc ? d.getUTCSeconds() : d.getSeconds();
-	let time = c.ampm ? String(H % 12 || 12) : String(H).padStart(2, '0');
-	time += ':' + String(M).padStart(2, '0') + (c.seconds ? ':' + String(S).padStart(2, '0') : '');
-	if (c.ampm) time += H < 12 ? ' AM' : ' PM';
-	if (c.tz) time += ' UTC' + c.tz;
-	if (clockEl.textContent !== time) clockEl.textContent = time;
-	const loc = { timeZone: utc ? 'UTC' : undefined };
-	const full = d.toLocaleDateString(probletLocale(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', ...loc });
-	if (clockEl.title !== full) clockEl.title = full;
-	const o = opt('date');
-	const text = new Date().toLocaleDateString(probletLocale(), DATE_FORMATS[o.format] || DATE_FORMATS.short);
-	if (dateEl.textContent !== text) dateEl.textContent = text;
-	const dateTitle = new Date().toLocaleDateString(probletLocale(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + (o.calendar ? '\n' + probletTr('Щёлкни, чтобы открыть календарь') : '');
-	if (dateEl.title !== dateTitle) dateEl.title = dateTitle;
-	dateEl.style.cursor = o.calendar ? 'pointer' : '';
+	for (const [id, el] of timeEls('clock')) {
+		const c = opt(id);
+		const { d, utc } = zoned(c.tz);
+		const H = utc ? d.getUTCHours() : d.getHours();
+		const M = utc ? d.getUTCMinutes() : d.getMinutes();
+		const S = utc ? d.getUTCSeconds() : d.getSeconds();
+		let time = c.ampm ? String(H % 12 || 12) : String(H).padStart(2, '0');
+		time += ':' + String(M).padStart(2, '0') + (c.seconds ? ':' + String(S).padStart(2, '0') : '');
+		if (c.ampm) time += H < 12 ? ' AM' : ' PM';
+		if (c.tz) time += ' UTC' + c.tz;
+		if (el.textContent !== time) el.textContent = time;
+		const full = d.toLocaleDateString(probletLocale(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: utc ? 'UTC' : undefined });
+		if (el.title !== full) el.title = full;
+	}
+	for (const [id, el] of timeEls('date')) {
+		const o = opt(id);
+		const text = new Date().toLocaleDateString(probletLocale(), DATE_FORMATS[o.format] || DATE_FORMATS.short);
+		if (el.textContent !== text) el.textContent = text;
+		const title = new Date().toLocaleDateString(probletLocale(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + (o.calendar ? '\n' + probletTr('Щёлкни, чтобы открыть календарь') : '');
+		if (el.title !== title) el.title = title;
+		el.style.cursor = o.calendar ? 'pointer' : '';
+	}
 }
 tickClock();
 setInterval(tickClock, 1000);

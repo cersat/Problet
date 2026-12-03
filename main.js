@@ -1843,7 +1843,15 @@ function openInternal(name) {
 
 // Файл, который система передала браузеру (двойной щелчок, «Открыть с помощью»): текстовый открывается в блокноте, если это включено.
 // Страницы html открываются как страницы: Problet — браузер по умолчанию для них
+// Системная корзина (trash:///) приходит от других программ как адрес папки: на Linux это папка с удалёнными файлами
+function trashUrl() {
+	const dir = path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'Trash', 'files');
+	fs.mkdirSync(dir, { recursive: true });
+	return 'problet://files/?p=' + encodeURIComponent(dir);
+}
+
 function externalFileUrl(url) {
+	if (process.platform === 'linux' && /^trash:/i.test(url)) return trashUrl();
 	if (!/^file:/i.test(url)) return url;
 	try {
 		const p = fileURLToPath(url);
@@ -4202,8 +4210,9 @@ function sendExtActions() {
 	if (extReady && !safeMode) { // в безопасном режиме раскладка стандартная, сохранённую не трогаем
 		const ids = [...extensions.actions(), ...addons.actions()].map((x) => 'x:' + x.id);
 		const L = settings().btnLayout;
-		const has = new Set([...L.tabs, ...L.toolbar, ...L.bmbar, ...L.extra, ...L.side, ...L.hidden]);
-		const next = { tabs: [...L.tabs], toolbar: [...L.toolbar], bmbar: [...L.bmbar], extra: [...L.extra], side: [...L.side], hidden: [...L.hidden] };
+		const has = new Set([...L.tabs, ...L.toolbar, ...L.bmbar, ...L.extra, ...L.side]);
+		const off = settings().extOff || [];
+		const next = { tabs: [...L.tabs], toolbar: [...L.toolbar], bmbar: [...L.bmbar], extra: [...L.extra], side: [...L.side] };
 		let changed = false;
 		for (const key of Object.keys(next)) {
 			const keep = next[key].filter((id) => !store.EXT_BTN.test(id) || ids.includes(id));
@@ -4214,7 +4223,7 @@ function sendExtActions() {
 		// (сразу после прежней соседки); новая — в конец панели инструментов
 		const mem = settings().btnMemory || {};
 		for (const id of ids) {
-			if (has.has(id)) continue;
+			if (has.has(id) || off.includes(id)) continue; // убранную пользователем кнопку не возвращаем
 			changed = true;
 			const panel = ['toolbar', 'bmbar', 'tabs', 'extra', 'side'].find((k) => (mem[k] || []).includes(id));
 			if (!panel) {

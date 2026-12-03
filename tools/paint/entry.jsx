@@ -32,6 +32,7 @@ const CATALOG = [
 const file = new URLSearchParams(location.search).get('p') || '';
 const params = new URLSearchParams(location.search);
 const bm = params.get('bm') || ''; // режим «иконка закладки»: рисунок хранится в закладке, а не в файле
+const isBtnIcon = bm.startsWith('cb:') || /^icon(~\d+)?$/.test(bm); // значок кнопки панели (своей или «Значок»), а не закладки
 // Любую картинку (ico, gif, webp, svg…) приводим к png: растровый режим редактора работает с ним
 function rasterize (dataUrl) {
     return new Promise(resolve => {
@@ -121,7 +122,7 @@ class App extends React.Component {
         this.n = 0;
         this.state.title = file;
         tools.attach(store, this.onUpdateImage);
-        document.title = (bm ? (bm.startsWith('cb:') ? 'Иконка кнопки' : 'Иконка закладки') : baseName + (isPng ? '.png' : '.svg')) + ' — редактор';
+        document.title = (bm ? (isBtnIcon ? 'Иконка кнопки' : 'Иконка закладки') : baseName + (isPng ? '.png' : '.svg')) + ' — редактор';
     }
     componentDidMount () {
         if (isPng) {
@@ -130,7 +131,7 @@ class App extends React.Component {
             }).catch(e => this.setState({loaded: true, error: 'Не удалось открыть файл: ' + clean(e)}));
         } else (bm ? api.bmIconGet(bm).then(r => ({text: r.svg, title: r.title, image: r.image})) : api.svgRead(file)).then(async r => {
             if (bm) {
-                this.setState({title: (bm.startsWith('cb:') ? 'Иконка кнопки' : 'Иконка закладки') + ': ' + r.title});
+                this.setState({title: (isBtnIcon ? 'Иконка кнопки' : 'Иконка закладки') + ': ' + r.title});
                 // у закладки есть только значок сайта: рисование начинается с него, в растровом режиме
                 if (r.image && !r.text.trim()) {
                     const png = await rasterize(r.image);

@@ -135,7 +135,7 @@ async function first(base) {
 	check('страница настроек', /settings/.test(s.url) && !!(await c.ev(s.id, 'typeof problet.getSettings')), s);
 	const cur = await c.ev(s.id, 'problet.getSettings().then(r => r.settings)');
 	check('настройки читаются', cur && cur.engine === 'duckduckgo' && Array.isArray(cur.btnLayout.toolbar), cur && cur.engine);
-	check('кнопка тёмной темы в скрытых по умолчанию', cur.btnLayout.hidden.includes('darkpage'), cur.btnLayout.hidden);
+	check('кнопки тёмной темы по умолчанию нет на панелях', !['tabs', 'toolbar', 'bmbar', 'extra', 'side'].some((k) => cur.btnLayout[k].includes('darkpage')), cur.btnLayout);
 	const set = await c.ev(s.id, `problet.setSettings({ adblock: true, customBlock: '127.0.0.1/ads/', downloadDir: ${JSON.stringify(dl)}, saveHistory: true, startup: 'session' }).then(r => [r.adblock, r.downloadDir, r.startup])`);
 	check('настройки сохраняются', set[0] === true && set[1] === dl && set[2] === 'session', set);
 	const langs = await c.ev(s.id, `(async () => { await problet.setSettings({ language: 'en' }); await new Promise((r) => setTimeout(r, 500)); const en = [document.querySelector('h1').textContent, document.title, document.documentElement.dataset.lang]; await problet.setSettings({ language: 'ru' }); await new Promise((r) => setTimeout(r, 500)); return en.concat(document.querySelector('h1').textContent); })()`);
@@ -150,7 +150,7 @@ async function first(base) {
 	const hk = await c.ev(s.id, `[...document.querySelectorAll('#hotkeys .what')].map(e => e.textContent).filter(t => /Проверка|Тёмная тема|Dark theme/.test(t)).length`);
 	check('в списке клавиш есть тёмная тема и своя кнопка', hk === 2, hk);
 	const rows = await c.ev(s.id, `[...document.querySelectorAll('#btn-lists .pname')].map(e => e.textContent).join('|')`);
-	check('в «Панелях» есть своя кнопка и тёмная тема', /Проверка/.test(rows) && /Тёмная тема страницы|Dark theme for the page/.test(rows), rows);
+	check('в «Панелях» есть своя кнопка, а тёмной темы страницы нет (её добавляют из меню)', /Проверка/.test(rows) && !/Тёмная тема страницы|Dark theme for the page/.test(rows), rows);
 	const ver = await c.ev(s.id, 'problet.versionInfo()');
 	check('сведения о версии', ver && ver.name === 'Problet' && /^\d+\./.test(ver.version) && !!ver.data, ver);
 	const src = await c.ev(s.id, `problet.importSources().then(l => Array.isArray(l), e => String(e))`);

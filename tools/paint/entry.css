@@ -58,3 +58,94 @@
 .catGrid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; max-height: 300px; overflow-y: auto; }
 .catGrid button { height: 36px !important; padding: 0 !important; display: grid; place-items: center; }
 .panel button.on { border-color: var(--accent, #7c9cf5); color: var(--accent, #7c9cf5); }
+
+/* ---------- Внешний вид редактора в стиле Problet: переменные темы, плоские кнопки со скруглением 6 пикселей, нейтральные значки ---------- */
+:global(:root) { --icon-filter: brightness(0) invert(0.86); --icon-filter-on: brightness(0) opacity(0.85); }
+:global(:root[data-theme="light"]) { --icon-filter: brightness(0) invert(0.2); }
+:global(#root) {
+	--paint-ui-pane-border: var(--border, #38383c);
+	--paint-text-primary: var(--text, #e4e4e8);
+	--paint-input-background: var(--control, #38383c);
+	--paint-form-border: var(--border-strong, #4a4a50);
+	--paint-popover-background: var(--surface, #2c2c2f);
+	--paint-filter-icon-gray: var(--icon-filter);
+	font-size: 13px;
+}
+:global(#root) [class*="paint-editor_"], :global(#root) [class*="fixed-tools_"], :global(#root) [class*="mode-tools_"], :global(#root) [class*="input_"], :global(#root) [class*="label_"], :global(#root) [class*="dropdown_"], :global(#root) [class*="labeled-icon-button_"] { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+
+/* Каркас: сплошные тонкие разделители вместо пунктира, ровные отступы */
+:global(#root) [class*="paint-editor_editor-container_"] { padding: 10px 12px; background: var(--bg, #1e1e20); }
+:global(#root) [class*="paint-editor_editor-container-top_"] { padding-bottom: 8px; border-bottom: 1px solid var(--border, #38383c); }
+:global(#root) [class*="paint-editor_row_"] + [class*="paint-editor_row_"] { margin-top: 8px; }
+:global(#root) [class*="mod-dashed-border_"] { border-right: 1px solid var(--border, #38383c) !important; padding-right: 12px !important; margin-right: 12px; }
+:global(#root) [class*="paint-editor_mod-labeled-icon-height_"], :global(#root) [class*="mode-tools_mod-labeled-icon-height_"], :global(#root) [class*="fixed-tools_mod-labeled-icon-height"] { height: 42px; }
+:global(#root) [class*="paint-editor_top-align-row_"] { padding-top: 10px; min-width: 0; }
+:global(#root) [class*="paint-editor_controls-container_"] { margin-left: 10px; margin-right: 0; }
+:global(#root) [class*="paint-editor_mod-mode-tools_"] { margin-left: 12px; }
+
+/* Поля ввода: как поля настроек, без «пилюль» */
+:global(#root) [class*="input_input-form_"] { height: 30px; padding: 0 10px; border: 1px solid var(--border-strong, #4a4a50); border-radius: 6px; background: var(--surface, #2c2c2f); color: var(--text, #e4e4e8); font-size: 13px; font-weight: 400; transition: border-color 0.15s; }
+:global(#root) [class*="input_input-form_"]:hover { border-color: var(--muted, #a0a0a8); }
+:global(#root) [class*="input_input-form_"]:focus { border-color: var(--accent, #7c9cf5); box-shadow: 0 0 0 2px var(--accent-soft, rgba(124, 156, 245, 0.24)); }
+:global(#root) [class*="input_input-small_"] { width: 52px; }
+:global(#root) [class*="label_input-label_"] { color: var(--muted, #a0a0a8); font-size: 12px; font-weight: 400; margin-right: 6px; }
+:global(#root) [class*="input-group_input-group_"] + [class*="input-group_input-group_"] { margin-left: 10px; }
+:global(#root) [class*="fixed-tools_costume-input_"] { width: 150px; }
+
+/* Кнопки: назад/вперёд, зеркала, увеличение — группой с общей рамкой */
+:global(#root) [class*="button_button_"], :global(#root) [class*="paint-editor_button-group-button_"], :global(#root) [class*="fixed-tools_button-group-button_"] { padding: 0 8px; min-width: 32px; height: 30px; border: 1px solid var(--border-strong, #4a4a50); border-radius: 0; background: var(--control, #38383c); color: var(--text, #e4e4e8); cursor: pointer; transition: background 0.12s; display: inline-flex; align-items: center; justify-content: center; }
+:global(#root) [class*="button_button_"]:hover:not([class*="mod-disabled_"]), :global(#root) [class*="paint-editor_button-group-button_"]:hover { background: var(--hover, #3a3a3e); }
+:global(#root) [class*="button-group_button-group_"] { display: inline-flex; }
+:global(#root) [class*="button_button_"] + [class*="button_button_"], :global(#root) [class*="paint-editor_button-group-button_"] + [class*="paint-editor_button-group-button_"] { border-left: 0; }
+:global(#root) [class*="button-group_button-group_"] > :first-child, :global(#root) [class*="paint-editor_zoom-controls_"] > :last-child { border-radius: 6px 0 0 6px; }
+:global(#root) [class*="button-group_button-group_"] > :last-child, :global(#root) [class*="paint-editor_zoom-controls_"] > :first-child { border-radius: 0 6px 6px 0; }
+:global(#root) [class*="button-group_button-group_"] > :only-child { border-radius: 6px; }
+:global(#root) [class*="mod-disabled_"] { opacity: 0.4; cursor: default; }
+:global(#root) [class*="button-group-button-icon_"] { width: 18px; height: 18px; filter: var(--icon-filter); }
+
+/* Кнопки с подписью: группировка, порядок, копирование, удаление, зеркала */
+:global(#root) [class*="labeled-icon-button_mod-edit-field_"] { min-width: 52px; padding: 3px 6px; border-radius: 6px; color: var(--muted, #a0a0a8); transition: background 0.12s; }
+:global(#root) [class*="labeled-icon-button_mod-edit-field_"]:hover { background: var(--hover, #3a3a3e); color: var(--text, #e4e4e8); }
+:global(#root) [class*="labeled-icon-button_edit-field-icon_"] { width: 20px; height: 20px; filter: var(--icon-filter); }
+:global(#root) [class*="labeled-icon-button_edit-field-title_"] { margin-top: 2px; font-size: 11px; color: inherit; }
+
+/* Список «Ещё» и цвета */
+:global(#root) [class*="dropdown_dropdown_"] { height: 30px; min-width: 0; padding: 0 10px; display: inline-flex; align-items: center; border: 1px solid var(--border-strong, #4a4a50); border-radius: 6px; background: var(--control, #38383c); color: var(--text, #e4e4e8); font-size: 13px; cursor: pointer; }
+:global(#root) [class*="dropdown_dropdown_"]:hover { background: var(--hover, #3a3a3e); }
+:global(#root) [class*="dropdown_mod-open_"] { border-color: var(--accent, #7c9cf5); background: var(--hover, #3a3a3e); }
+:global(#root) [class*="dropdown_dropdown-icon_"] { padding-bottom: 0; filter: var(--icon-filter); }
+:global(#root) [class*="color-button_color-button_"] { width: 48px; height: 30px; }
+:global(#root) [class*="color-button_color-button-swatch_"], :global(#root) [class*="color-button_color-button-arrow_"] { border-color: var(--border-strong, #4a4a50); }
+:global(#root) [class*="color-button_color-button-swatch_"] { border-radius: 6px 0 0 6px; }
+:global(#root) [class*="color-button_color-button-arrow_"] { border-radius: 0 6px 6px 0; background: var(--control, #38383c); color: var(--text, #e4e4e8); }
+:global(#root) [class*="color-button_color-button-arrow_"]:hover { background: var(--hover, #3a3a3e); }
+:global(#root) [class*="mode-tools_mode-tools-icon_"] { width: 24px; height: 24px; margin-right: 8px; filter: var(--icon-filter); }
+
+/* Столбец инструментов */
+:global(#root) [class*="paint-editor_mode-selector_"] { max-width: 92px; justify-content: flex-start; gap: 4px; }
+:global(#root) [class*="tool-select-base_mod-tool-select_"] { width: 40px; height: 40px; margin: 0; padding: 6px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; transition: background 0.12s; }
+:global(#root) [class*="tool-select-base_mod-tool-select_"]:hover { background: var(--hover, #3a3a3e); }
+:global(#root) [class*="tool-select-base_mod-tool-select_"][class*="is-selected"] { background: var(--accent, #7c9cf5); }
+:global(#root) [class*="tool-select-base_tool-select-icon_"] { width: 24px; height: 24px; filter: var(--icon-filter); }
+:global(#root) [class*="tool-select-base_is-selected_"] [class*="tool-select-base_tool-select-icon_"] { filter: var(--icon-filter-on); }
+
+/* Холст и кнопки под ним */
+:global(#root) [class*="paint-editor_canvas-container_"] { border: 1px solid var(--border, #38383c); border-radius: 6px; min-width: 0; }
+:global(#root) [class*="paint-editor_canvas-controls_"] { margin-top: 8px; height: 32px; align-items: center; }
+:global(#root) [class*="paint-editor_bitmap-button_"] { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border: 1px solid var(--border-strong, #4a4a50); border-radius: 6px; background: var(--control, #38383c); color: var(--text, #e4e4e8); font-size: 13px; font-weight: 400; line-height: 1; cursor: pointer; transition: background 0.12s; }
+:global(#root) [class*="paint-editor_bitmap-button_"]:hover { background: var(--hover, #3a3a3e); }
+:global(#root) [class*="paint-editor_bitmap-button-icon_"] { width: 18px; height: 18px; margin-right: 8px; filter: var(--icon-filter); }
+:global(#root) [class*="paint-editor_button-text_"] { width: auto; }
+:global(#root) [class*="scrollable-canvas_"][class*="scrollbar"] { background: var(--border-strong, #4a4a50); }
+
+/* Меню и окошки выбора цвета */
+:global(#root) [class*="mod-menu-item"] { padding: 8px 12px; color: var(--text, #e4e4e8); font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: 13px; }
+:global(#root) [class*="mod-menu-item"]:hover { background: var(--hover, #3a3a3e); }
+:global(#root) [class*="mod-top-divider"] { border-top-color: var(--border, #38383c); }
+:global(#root) [class*="menu-item-icon"] { filter: var(--icon-filter); }
+
+/* Кнопки с подписью — без рамок, значок над подписью; подписи к полям над полем */
+:global(#root) [class*="labeled-icon-button_mod-edit-field_"] { flex-direction: column; height: auto; border: 0 !important; border-radius: 6px !important; background: transparent !important; }
+:global(#root) [class*="labeled-icon-button_mod-edit-field_"]:hover:not([class*="mod-disabled_"]) { background: var(--hover, #3a3a3e) !important; }
+:global(#root) [class*="input-group_input-group_"] { margin-top: 0 !important; }
+:global(#root) [class*="label_input-label_"] { margin-bottom: 2px; }

@@ -150,7 +150,12 @@ module.exports = function (m) {
 			return '';
 		}
 	}
+	const ICON_BTN = /^icon(~\d+)?$/; // кнопка «Значок» на панели: рисунок лежит в её настройках
 	m.handle('bm:icon-get', async (id) => {
+		if (ICON_BTN.test(id)) {
+			const svg = ((m.settings().btnOptions || {})[id] || {}).svg || '';
+			return { title: 'Значок', svg: svg ? decodeURIComponent(svg.slice(svg.indexOf(',') + 1)) : '' };
+		}
 		const cb = m.settings().customButtons.find((x) => x.id === id);
 		if (cb) return { title: cb.name, svg: cb.svg ? decodeURIComponent(cb.svg.slice(cb.svg.indexOf(',') + 1)) : '' };
 		const b = store.bookmarksState().bookmarks.find((x) => x.id === id);
@@ -162,6 +167,11 @@ module.exports = function (m) {
 	m.handle('bm:icon-set', (id, svg) => {
 		if (typeof svg !== 'string' || svg.length > 200000) throw new Error('Иконка слишком большая');
 		const data = svg ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg) : '';
+		if (ICON_BTN.test(String(id))) {
+			store.setSettings({ btnOptions: { [id]: { svg: data } } });
+			m.applySettings();
+			return;
+		}
 		if (String(id).startsWith('cb:')) {
 			const list = store.rawSettings().customButtons;
 			if (!list.some((x) => x.id === id)) throw new Error('Кнопка не найдена');

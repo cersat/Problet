@@ -126,6 +126,22 @@ module.exports = {
 			const sj = (() => { try { return JSON.parse(fs.readFileSync(path.join(prof, 'sync.json'), 'utf8')); } catch (e) { return null; } })();
 			t.check('без окна: вход и синхронизация проходят, процесс не падает', res.code === 0 && !res.sig && /logged.{0,6}true/.test(res.out) && /last.{0,6}true/.test(res.out), res);
 			t.check('без окна: ключ аккаунта в файле без системного хранилища', sj && sj.encKey && !!sj.encKey.plain && !sj.encKey.sealed, sj && Object.keys(sj.encKey || {}));
+
+			// Файл от версии, не сообщавшей систему и имя: после обновления они уходят на сервер один раз
+			t.check('новый вход помечен как уже сообщивший систему', sj && sj.reported === true && sj.claim === false, sj && [sj.reported, sj.claim]);
+			const runHeadless = () => new Promise((resolve) => {
+				const p = spawn(require('../lib/browser').ELECTRON, [path.join(__dirname, '..', '..'), '--no-sandbox', '--headless', '--user-data-dir=' + prof, '--fetch=problet://settings/', '--wait=300', '--eval=' + `window.problet.syncNow().then((s) => JSON.stringify({ err: s.error || '' }))`], { env, stdio: 'ignore' });
+				const timer = setTimeout(() => p.kill('SIGKILL'), 60000);
+				p.on('exit', () => { clearTimeout(timer); resolve(); });
+			});
+			delete sj.reported;
+			fs.writeFileSync(path.join(prof, 'sync.json'), JSON.stringify(sj));
+			const before = srv.calls.filter((c) => c === 'POST /api/account/device').length;
+			await runHeadless();
+			const mid = srv.calls.filter((c) => c === 'POST /api/account/device').length;
+			await runHeadless();
+			const after = srv.calls.filter((c) => c === 'POST /api/account/device').length;
+			t.check('старый файл аккаунта: система и имя устройства отправлены один раз', mid === before + 1 && after === mid, [before, mid, after]);
 		} finally {
 			srv.close();
 		}

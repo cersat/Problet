@@ -225,7 +225,36 @@ let defaultKeywords = [];
 // ---------- Панели и кнопки ----------
 
 const PANEL_NAMES = { tabs: 'Панель вкладок', toolbar: 'Панель инструментов', bmbar: 'Панель закладок', extra: 'Четвёртая панель', side: 'Боковая панель', page: 'Окно вкладки' };
-const BTN_NAMES = { sp1: 'Переменный промежуток 1', sp2: 'Переменный промежуток 2', sp3: 'Переменный промежуток 3', sp4: 'Переменный промежуток 4', sp5: 'Переменный промежуток 5', clock: 'Часы', date: 'Дата', spaces: 'Пространства', newtab: 'Новая вкладка', winctl: 'Кнопки окна (свернуть, развернуть, закрыть)', back: 'Назад', forward: 'Вперёд', reload: 'Обновить страницу', update: 'Значок обновления', darkpage: 'Тёмная тема страницы', translate: 'Перевод страницы', chars: 'Таблица символов', bookmarks: 'Закладки', passwords: 'Пароли', notepad: 'Блокнот', history: 'История поиска', downloads: 'Загрузки', settings: 'Настройки' };
+const BTN_NAMES = { flex: 'Переменный промежуток', gap: 'Промежуток', text: 'Текст', icon: 'Значок', clock: 'Часы', date: 'Дата', spaces: 'Пространства', newtab: 'Новая вкладка', winctl: 'Кнопки окна (свернуть, развернуть, закрыть)', back: 'Назад', forward: 'Вперёд', reload: 'Обновить страницу', update: 'Значок обновления', darkpage: 'Тёмная тема страницы', translate: 'Перевод страницы', chars: 'Таблица символов', bookmarks: 'Закладки', passwords: 'Пароли', notepad: 'Блокнот', history: 'История поиска', downloads: 'Загрузки', settings: 'Настройки' };
+// Что делает кнопка: показывается в меню добавления. single — на окно одна
+const BTN_INFO = {
+	back: 'Возвращает на предыдущую страницу вкладки',
+	forward: 'Идёт вперёд по истории вкладки',
+	reload: 'Обновляет страницу, пока она грузится — останавливает загрузку',
+	newtab: 'Открывает новую вкладку; правая кнопка — вкладка инкогнито',
+	spaces: 'Название текущего пространства; по нажатию открывается список пространств. На окно одна',
+	winctl: 'Свернуть, развернуть и закрыть окно. Вид, порядок и размер настраиваются. На окно одна',
+	update: 'Появляется, когда для браузера есть новая версия. На окно одна',
+	translate: 'Переводит страницу на язык интерфейса',
+	darkpage: 'Включает тёмную тему на открытой странице',
+	clock: 'Часы. У каждых свои настройки: например, вторые часы с другим часовым поясом',
+	date: 'Сегодняшняя дата. У каждой свои настройки и вид; по нажатию может открываться календарь',
+	chars: 'Таблица символов и эмодзи: выбранный символ вставляется в поле',
+	bookmarks: 'Открывает страницу закладок',
+	passwords: 'Открывает менеджер паролей',
+	notepad: 'Открывает блокнот',
+	history: 'Открывает историю',
+	downloads: 'Открывает загрузки; может подсвечиваться и показывать число идущих загрузок',
+	settings: 'Открывает настройки',
+	flex: 'Занимает всё свободное место панели и отодвигает соседние кнопки к краям. Несколько промежутков делят место поровну',
+	gap: 'Пустое место размером с одну кнопку',
+	text: 'Просто надпись. Текст задаётся в настройках кнопки',
+	icon: 'Значок svg без действия при нажатии. Рисуется в редакторе или берётся из файла',
+};
+const BTN_SINGLE = ['spaces', 'winctl', 'update'];
+const BTN_MULTI = ['back', 'forward', 'reload', 'newtab', 'translate', 'darkpage', 'clock', 'date', 'chars', 'bookmarks', 'passwords', 'notepad', 'history', 'downloads', 'settings', 'flex', 'gap', 'text', 'icon'];
+const BTN_OWN_OPTIONS = ['clock', 'date', 'text', 'icon']; // у этих настройки у каждой копии свои, у остальных общие
+const btnType = (id) => id.split('~')[0];
 const MAIN_NAMES = { 'm:tabs': 'Вкладки', 'm:address': 'Адресная строка', 'm:bookmarks': 'Закладки' };
 // Настройки отдельных кнопок: открываются шестерёнкой на карточке кнопки. Ключи и проверка — в store.js (BTN_OPTIONS)
 const BTN_OPTIONS = {
@@ -257,6 +286,12 @@ const BTN_OPTIONS = {
 	newtab: [
 		{ key: 'incognito', type: 'switch', label: 'Открывать вкладку инкогнито' },
 	],
+	text: [
+		{ key: 'text', type: 'text', label: 'Надпись', note: 'До 60 знаков', placeholder: 'Текст' },
+	],
+	icon: [
+		{ key: 'svg', type: 'svg', label: 'Рисунок' },
+	],
 	chars: [
 		{ key: 'keep', type: 'switch', label: 'Не закрывать таблицу после выбора символа', note: 'Окошко остаётся открытым, пока не нажмёшь вне его: так можно вставить несколько символов подряд' },
 		{ key: 'names', type: 'switch', label: 'Показывать названия символов вместо Unicode-кода', note: 'В таблице символов при наведении на символ показывается его название (например, «Евро» или «Улыбающееся лицо»), а не код вроде U+20AC. Для редких знаков название английское.' },
@@ -264,22 +299,39 @@ const BTN_OPTIONS = {
 };
 const optsOpen = new Set(); // у каких кнопок раскрыты настройки (переживает перерисовку)
 
+// Настройки кнопки id: свои у часов, даты, надписи и значка (у каждой копии), у остальных общие на тип
+function optionsKey(id) {
+	return BTN_OWN_OPTIONS.includes(btnType(id)) ? id : btnType(id);
+}
+function allIds() {
+	return ['tabs', 'toolbar', 'bmbar', 'extra', 'side'].flatMap((k) => current.btnLayout[k]);
+}
+
 function buttonOptions(id) {
 	const box = document.createElement('div');
 	box.className = 'popts';
-	const cur = (current.btnOptions || {})[id] || {};
+	const type = btnType(id);
+	const key0 = optionsKey(id);
+	const cur = (current.btnOptions || {})[key0] || {};
+	if (!BTN_OWN_OPTIONS.includes(type) && allIds().filter((x) => btnType(x) === type).length > 1) {
+		const note = document.createElement('div');
+		note.className = 'popts-note';
+		note.textContent = 'Эти настройки общие для всех копий кнопки';
+		box.append(note);
+	}
 	const save = (key, value, el) => run(async () => {
 		try {
-			current = await problet.setSettings({ btnOptions: { [id]: { [key]: value } } });
+			current = await problet.setSettings({ btnOptions: { [key0]: { [key]: value } } });
 		} catch (e) {
 			if (el.type === 'checkbox') el.checked = !!cur[key];
 			else el.value = cur[key];
 			throw e;
 		}
-		if (el.type === 'text') el.value = current.btnOptions[id][key];
+		if (el.type === 'text') el.value = current.btnOptions[key0][key];
+		if (type === 'text') renderPanels();
 		say('Сохранено');
 	});
-	for (const o of BTN_OPTIONS[id]) {
+	for (const o of BTN_OPTIONS[type]) {
 		const row = document.createElement('div');
 		row.className = 'setting';
 		const what = document.createElement('div');
@@ -306,11 +358,19 @@ function buttonOptions(id) {
 			el.value = cur[o.key];
 			if (o.key === 'format') el.translate = false; // образцы дат — данные
 			row.append(el);
+		} else if (o.type === 'svg') {
+			row.append(svgPicker(id, key0, cur[o.key] || ''));
+			box.append(row);
+			continue;
 		} else {
 			el = document.createElement('input');
 			el.type = 'text';
 			el.value = cur[o.key] || '';
 			el.placeholder = o.placeholder || '';
+			if (type === 'text') {
+				el.maxLength = 60;
+				el.translate = false; // надпись — данные пользователя
+			}
 			row.append(el);
 		}
 		el.dataset.opt = id + '.' + o.key;
@@ -319,6 +379,54 @@ function buttonOptions(id) {
 	}
 	return box;
 }
+
+// Рисунок кнопки «Значок»: превью, рисование в редакторе, загрузка файла svg и сброс
+function svgPicker(id, key0, value) {
+	const wrap = document.createElement('div');
+	wrap.className = 'svgpick';
+	const prev = document.createElement('div');
+	prev.className = 'svgprev';
+	if (value) {
+		const img = document.createElement('img');
+		img.src = value;
+		img.alt = '';
+		prev.append(img);
+	} else prev.innerHTML = BLANK_ICON;
+	const draw = document.createElement('button');
+	draw.textContent = 'Нарисовать';
+	draw.dataset.svgDraw = id;
+	draw.addEventListener('click', () => {
+		location.href = 'problet://svgedit/?bm=' + encodeURIComponent(id);
+	});
+	const file = document.createElement('input');
+	file.type = 'file';
+	file.accept = '.svg,image/svg+xml';
+	file.hidden = true;
+	file.addEventListener('change', () => run(async () => {
+		const f = file.files[0];
+		if (!f) return;
+		if (f.size > 100000) throw new Error('Файл слишком большой: рисунок должен быть меньше 100 КБ');
+		const text = await f.text();
+		if (!/<svg[\s>]/i.test(text)) throw new Error('Это не svg-файл');
+		current = await problet.setSettings({ btnOptions: { [key0]: { svg: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(text) } } });
+		renderPanels();
+		say('Сохранено');
+	}));
+	const load = document.createElement('button');
+	load.textContent = 'Из файла…';
+	load.addEventListener('click', () => file.click());
+	const reset = document.createElement('button');
+	reset.textContent = 'Сбросить';
+	reset.disabled = !value;
+	reset.addEventListener('click', () => run(async () => {
+		current = await problet.setSettings({ btnOptions: { [key0]: { svg: '' } } });
+		renderPanels();
+		say('Сохранено');
+	}));
+	wrap.append(prev, draw, load, reset, file);
+	return wrap;
+}
+const BLANK_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14" rx="3.5"/></svg>';
 
 const ico = (name) => PROBLET_ICONS.icon(name, { size: 16 });
 function moveButton(text, title, disabled, onClick) {
@@ -331,12 +439,19 @@ function moveButton(text, title, disabled, onClick) {
 	return b;
 }
 
-function listRow(name, muted) {
+// tail — приписка после названия: номер копии или надпись; data — это данные пользователя, их не переводят
+function listRow(name, muted, tail, data) {
 	const row = document.createElement('div');
 	row.className = 'prow' + (muted ? ' muted' : '');
 	const label = document.createElement('span');
 	label.className = 'pname';
 	label.textContent = name;
+	if (tail) {
+		const t = document.createElement('span');
+		t.textContent = tail;
+		if (data) t.translate = false;
+		label.append(t);
+	}
 	row.append(label);
 	return row;
 }
@@ -363,6 +478,7 @@ function cbSync() {
 
 function openCustom(c) {
 	cbEditing = c || null;
+	if (c) cbPanel = '';
 	$('cb-title').textContent = c ? 'Изменить кнопку' : 'Новая кнопка';
 	const sel = $('cb-action');
 	if (!sel.children.length) for (const a of accel.ACTIONS) sel.append(new Option(a.label, a.id));
@@ -379,10 +495,6 @@ function openCustom(c) {
 	$('cb-name').focus();
 }
 
-$('cb-add').addEventListener('click', () => {
-	if (current.customButtons.length >= 20) return say('Своих кнопок может быть не больше 20', true);
-	openCustom(null);
-});
 $('cb-type').addEventListener('change', cbSync);
 $('cb-cancel').addEventListener('click', () => $('cb-dialog').close());
 async function cbSave() {
@@ -395,6 +507,14 @@ async function cbSave() {
 	const list = cbEditing ? current.customButtons.map((c) => (c.id === entry.id ? entry : c)) : [...current.customButtons, entry];
 	try {
 		current = await problet.setSettings({ customButtons: list });
+		if (!cbEditing && cbPanel && cbPanel !== 'toolbar') {
+			// новая кнопка встаёт на панель, с которой её добавляли
+			const next = JSON.parse(JSON.stringify(current.btnLayout));
+			for (const k of Object.keys(next)) next[k] = next[k].filter((x) => x !== entry.id);
+			next[cbPanel].push(entry.id);
+			current = await problet.setSettings({ btnLayout: next });
+		}
+		if (!cbEditing) cbPanel = '';
 		$('cb-dialog').close();
 		renderPanels();
 		return entry;
@@ -439,65 +559,43 @@ function renderPanels() {
 	const lists = $('btn-lists');
 	lists.textContent = '';
 	const L = current.btnLayout;
-	const panelKeys = ['tabs', 'toolbar', 'bmbar', 'extra', ...(current.sidebar !== 'off' ? ['side'] : []), 'hidden']; // боковая панель в списках только пока она включена
+	const panelKeys = ['tabs', 'toolbar', 'bmbar', 'extra', ...(current.sidebar !== 'off' ? ['side'] : [])]; // боковая панель в списках только пока она включена
 	for (const key of panelKeys) {
 		const head = document.createElement('div');
 		head.className = 'plist-head';
-		head.textContent = key === 'hidden' ? 'Скрытые' : PANEL_NAMES[key];
+		const title = document.createElement('span');
+		title.textContent = PANEL_NAMES[key];
+		const add = document.createElement('button');
+		add.className = 'plist-add';
+		add.dataset.add = key;
+		add.innerHTML = ico('plus') + '<span>Добавить кнопку</span>';
+		add.addEventListener('click', () => openAdd(key));
+		head.append(title, add);
 		lists.append(head);
 		const group = document.createElement('div');
 		group.className = 'plist';
 		if (!L[key].length) group.append(listRow('Пусто', true));
 		L[key].forEach((id, i) => {
-			if (MAIN_NAMES[id]) {
-				group.append(listRow(MAIN_NAMES[id], true));
-				return;
-			}
+			const main = Object.hasOwn(MAIN_NAMES, id);
 			const custom = (current.customButtons || []).find((c) => c.id === id);
-			const row = listRow(custom ? custom.icon + '  ' + custom.name : id.startsWith('x:') ? 'Расширение: ' + (extNames[id] || 'удалено') : BTN_NAMES[id]);
-			const sel = document.createElement('select');
-			for (const p of panelKeys.filter((x) => x !== 'hidden')) sel.append(new Option(PANEL_NAMES[p], p));
-			sel.append(new Option('Скрыть', 'hidden'));
-			sel.value = key;
-			sel.addEventListener('change', () => {
-				if (/^sp\d$/.test(id) && sel.value !== 'hidden' && L[sel.value].some((x) => /^sp\d$/.test(x))) {
-					sel.value = key;
-					say('На панели уже есть переменный промежуток: на одной панели он может быть только один', true);
-					return;
-				}
-				const next = {};
-				for (const k of Object.keys(L)) next[k] = L[k].filter((x) => x !== id);
-				// Кнопка встаёт на то место панели, где стояла раньше (если помним), иначе в конец
-				const mem = ((current.btnMemory || {})[sel.value]) || [];
-				const at = mem.indexOf(id);
-				const list = next[sel.value];
-				let put = list.length;
-				if (at >= 0) {
-					for (let j = at - 1; j >= 0; j--) {
-						const k = list.indexOf(mem[j]);
-						if (k >= 0) {
-							put = k + 1;
-							break;
-						}
-					}
-					if (put === list.length) {
-						for (let j = at + 1; j < mem.length; j++) {
-							const k = list.indexOf(mem[j]);
-							if (k >= 0) {
-								put = k;
-								break;
-							}
-						}
-					}
-				}
-				list.splice(put, 0, id);
-				saveLayout({ btnLayout: next }, () => {
-					say(sel.value === 'hidden' && current.btnLayout.hidden.indexOf(id) < 0 ? 'Нельзя скрыть: для настроек не назначено сочетание клавиш' : 'Сохранено', sel.value === 'hidden' && current.btnLayout.hidden.indexOf(id) < 0);
+			const row = main ? listRow(MAIN_NAMES[id]) : listRow(...buttonTitle(id, custom));
+			row.dataset.btn = id;
+			// Главные элементы стоят на своих панелях, остальные кнопки можно переселить на любую
+			if (!main) {
+				const sel = document.createElement('select');
+				for (const p of panelKeys) sel.append(new Option(PANEL_NAMES[p], p));
+				sel.value = key;
+				sel.addEventListener('change', () => {
+					const next = JSON.parse(JSON.stringify(L));
+					for (const k of Object.keys(next)) next[k] = next[k].filter((x) => x !== id);
+					// Кнопка встаёт на то место панели, где стояла раньше (если помним), иначе в конец
+					next[sel.value].splice(rememberedPlace(next[sel.value], ((current.btnMemory || {})[sel.value]) || [], id), 0, id);
+					saveLayout({ btnLayout: next });
 				});
-			});
-			row.append(sel);
+				row.append(sel);
+			}
 			let opts = null;
-			if (BTN_OPTIONS[id]) {
+			if (BTN_OPTIONS[btnType(id)]) {
 				const gear = moveButton(ico('settings'), 'Настройки кнопки', false, () => {
 					if (optsOpen.has(id)) optsOpen.delete(id);
 					else optsOpen.add(id);
@@ -508,30 +606,32 @@ function renderPanels() {
 				row.append(gear);
 				if (optsOpen.has(id)) opts = buttonOptions(id);
 			}
-			if (key !== 'hidden') {
-				// Панель по кругу: «вперёд» с последнего места отправляет кнопку в начало, «назад» с первого — в конец.
-				// Главные элементы панели (вкладки, адрес и т. п.) остаются на своих местах, круг идёт по остальным
-				const first = L[key].findIndex((x) => !MAIN_NAMES[x]);
-				const last = L[key].length - 1;
-				const swap = (d) => {
-					const next = JSON.parse(JSON.stringify(L));
-					const list = next[key];
-					if (d > 0 && i === last) list.splice(first, 0, list.pop());
-					else if (d < 0 && i === first) list.push(list.splice(i, 1)[0]);
-					else [list[i], list[i + d]] = [list[i + d], list[i]];
-					saveLayout({ btnLayout: next });
-				};
-				const alone = L[key].filter((x) => !MAIN_NAMES[x]).length < 2;
-				// Кнопка, которая перебросит на другой край панели, рисуется стрелкой с загибом (одновременно у обеих такого не бывает: тогда кнопка одна и они выключены)
-				const turnBack = !alone && i === first;
-				const turnForward = !alone && i === last;
-				const g = (dir, turn) => PROBLET_ICONS.arrow(current.arrows, dir, { size: 16 }, turn);
-				row.append(moveButton(g('back', turnBack), turnBack ? 'В конец панели' : 'Назад по панели', alone, () => swap(-1)), moveButton(g('forward', turnForward), turnForward ? 'В начало панели' : 'Вперёд по панели', alone, () => swap(1)));
-			}
-			if (custom) {
-				const edit = moveButton(ico('edit'), 'Изменить кнопку', false, () => openCustom(custom));
-				const del = moveButton(ico('trash'), 'Удалить кнопку', false, () => saveLayout({ customButtons: current.customButtons.filter((c) => c.id !== id) }));
-				row.append(edit, del);
+			// Панель по кругу: «вперёд» с последнего места отправляет кнопку в начало, «назад» с первого — в конец.
+			// Двигаются все кнопки, и главные элементы тоже
+			const last = L[key].length - 1;
+			const swap = (d) => {
+				const next = JSON.parse(JSON.stringify(L));
+				const list = next[key];
+				if (d > 0 && i === last) list.unshift(list.pop());
+				else if (d < 0 && i === 0) list.push(list.shift());
+				else [list[i], list[i + d]] = [list[i + d], list[i]];
+				saveLayout({ btnLayout: next });
+			};
+			const alone = L[key].length < 2;
+			// Кнопка, которая перебросит на другой край панели, рисуется стрелкой с загибом (одновременно у обеих такого не бывает: тогда кнопка одна и они выключены)
+			const turnBack = !alone && i === 0;
+			const turnForward = !alone && i === last;
+			const g = (dir, turn) => PROBLET_ICONS.arrow(current.arrows, dir, { size: 16 }, turn);
+			const back = moveButton(g('back', turnBack), turnBack ? 'В конец панели' : 'Назад по панели', alone, () => swap(-1));
+			const fwd = moveButton(g('forward', turnForward), turnForward ? 'В начало панели' : 'Вперёд по панели', alone, () => swap(1));
+			back.dataset.move = 'back';
+			fwd.dataset.move = 'forward';
+			row.append(back, fwd);
+			if (custom) row.append(moveButton(ico('edit'), 'Изменить кнопку', false, () => openCustom(custom)));
+			if (!main) {
+				const del = moveButton(ico('trash'), 'Убрать кнопку', false, () => removeButton(id));
+				del.dataset.del = id;
+				row.append(del);
 			}
 			group.append(row);
 			if (opts) group.append(opts);
@@ -539,6 +639,139 @@ function renderPanels() {
 		lists.append(group);
 	}
 }
+
+// Название строки кнопки: [название, false, приписка, приписка — данные пользователя]
+function buttonTitle(id, custom) {
+	if (custom) return ['', false, custom.icon + '  ' + custom.name, true];
+	if (id.startsWith('x:')) return ['Расширение: ' + (extNames[id] || 'удалено')];
+	const type = btnType(id);
+	const n = id.includes('~') ? ' ' + id.split('~')[1] : '';
+	if (type === 'text') return ['Текст' + n, false, ': ' + (((current.btnOptions || {})[id] || {}).text || ''), true];
+	return [BTN_NAMES[type], false, n];
+}
+
+// Куда в панели встать кнопке: после ближайшей соседки по памяти о прежнем положении, иначе в конец
+function rememberedPlace(list, mem, id) {
+	const at = mem.indexOf(id);
+	if (at < 0) return list.length;
+	for (let j = at - 1; j >= 0; j--) {
+		const k = list.indexOf(mem[j]);
+		if (k >= 0) return k + 1;
+	}
+	for (let j = at + 1; j < mem.length; j++) {
+		const k = list.indexOf(mem[j]);
+		if (k >= 0) return k;
+	}
+	return list.length;
+}
+
+// Убрать кнопку: у своих кнопок это удаление, у кнопок расширений — запоминается, чтобы она не вернулась сама
+function removeButton(id) {
+	const L = current.btnLayout;
+	const next = {};
+	for (const k of Object.keys(L)) next[k] = L[k].filter((x) => x !== id);
+	optsOpen.delete(id);
+	if (id.startsWith('cb:')) return saveLayout({ customButtons: current.customButtons.filter((c) => c.id !== id) });
+	const patch = { btnLayout: next };
+	if (id.startsWith('x:')) patch.extOff = [...(current.extOff || []), id];
+	saveLayout(patch, () => {
+		const kept = allIds().includes(id);
+		say(kept ? 'Нельзя убрать: для настроек не назначено сочетание клавиш' : 'Сохранено', kept);
+	});
+}
+
+// ---------- Меню «Добавить кнопку» ----------
+
+let addPanel = 'toolbar';
+let cbPanel = ''; // на какую панель встанет новая своя кнопка
+// Следующий свободный id для кнопки типа type: первая зовётся по имени, остальные — тип~номер
+function freeId(type) {
+	const used = new Set(allIds());
+	if (!used.has(type)) return type;
+	for (let n = 2; n < 100; n++) if (!used.has(type + '~' + n)) return type + '~' + n;
+	return '';
+}
+function previewOf(type) {
+	const box = document.createElement('div');
+	box.className = 'add-prev';
+	const arrow = (dir) => PROBLET_ICONS.arrow(current.arrows, dir, { size: 18 });
+	const time = () => new Date().toLocaleTimeString(probletLocale(), { hour: '2-digit', minute: '2-digit' });
+	const set = (html) => { box.innerHTML = html; };
+	const text = (t) => { box.textContent = t; box.classList.add('txt'); };
+	const names = { newtab: 'plus', reload: 'reload', translate: 'translate', darkpage: 'darkpage', chars: 'chars', bookmarks: 'bookmarks', passwords: 'passwords', notepad: 'notepad', history: 'history', downloads: 'downloads', settings: 'settings', update: 'update' };
+	if (names[type]) set(PROBLET_ICONS.icon(names[type], { size: 20 }));
+	else if (type === 'back') set(arrow('back'));
+	else if (type === 'forward') set(arrow('forward'));
+	else if (type === 'clock') text(time());
+	else if (type === 'date') text(new Date().toLocaleDateString(probletLocale(), { day: '2-digit', month: '2-digit' }));
+	else if (type === 'text') text('Текст');
+	else if (type === 'spaces') text('Основное');
+	else if (type === 'icon') set(BLANK_ICON);
+	else if (type === 'gap') set('<svg viewBox="0 0 40 20" width="40" height="20" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="3 3"><rect x="9" y="2" width="22" height="16" rx="4"/></svg>');
+	else if (type === 'flex') set('<svg viewBox="0 0 56 20" width="56" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10h50M8 5l-5 5 5 5M48 5l5 5-5 5"/></svg>');
+	else if (type === 'winctl') set('<svg viewBox="0 0 64 16" width="64" height="16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M6 8h8"/><rect x="26" y="3" width="9" height="9"/><path d="M49 3l9 9M58 3l-9 9"/></svg>');
+	return box;
+}
+function openAdd(panel) {
+	addPanel = panel;
+	$('add-panel').textContent = PANEL_NAMES[panel];
+	const grid = $('add-grid');
+	grid.textContent = '';
+	const card = (prev, name, info, onClick, disabled, note) => {
+		const b = document.createElement('button');
+		b.className = 'add-card';
+		b.disabled = !!disabled;
+		const text = document.createElement('div');
+		text.className = 'add-text';
+		const n = document.createElement('b');
+		n.textContent = name;
+		const d = document.createElement('span');
+		d.textContent = info;
+		text.append(n, d);
+		if (note) {
+			const m = document.createElement('span');
+			m.textContent = note;
+			text.append(m);
+		}
+		b.append(prev, text);
+		b.addEventListener('click', onClick);
+		grid.append(b);
+		return b;
+	};
+	const used = new Set(allIds());
+	for (const type of [...BTN_SINGLE, ...BTN_MULTI]) {
+		const single = BTN_SINGLE.includes(type);
+		const here = single && used.has(type);
+		const c = card(previewOf(type), BTN_NAMES[type], BTN_INFO[type], () => addButton(panel, type), here, here ? 'Уже есть на панели' : '');
+		c.dataset.type = type;
+	}
+	const custom = card(previewOf('icon'), 'Своя кнопка', 'Открывает адрес, выполняет скрипт на странице или команду браузера; значок рисуется в редакторе', () => {
+		$('add-dialog').close();
+		if (current.customButtons.length >= 20) return say('Своих кнопок может быть не больше 20', true);
+		cbPanel = panel;
+		openCustom(null);
+	});
+	custom.dataset.type = 'custom';
+	for (const id of (current.extOff || []).filter((x) => extNames[x])) {
+		const c = card(previewOf('icon'), 'Расширение: ' + extNames[id], 'Кнопка расширения, которую убрали с панели', () => {
+			const next = JSON.parse(JSON.stringify(current.btnLayout));
+			next[panel].push(id);
+			$('add-dialog').close();
+			saveLayout({ btnLayout: next });
+		});
+		c.dataset.type = id;
+	}
+	$('add-dialog').showModal();
+}
+function addButton(panel, type) {
+	const id = freeId(type);
+	if (!id) return say('Таких кнопок уже слишком много', true);
+	const next = JSON.parse(JSON.stringify(current.btnLayout));
+	next[panel].splice(rememberedPlace(next[panel], ((current.btnMemory || {})[panel]) || [], id), 0, id);
+	$('add-dialog').close();
+	saveLayout({ btnLayout: next });
+}
+$('add-close').addEventListener('click', () => $('add-dialog').close());
 
 // Переключатели и списки с data-setting сохраняются сразу
 for (const el of document.querySelectorAll('[data-setting]')) {

@@ -72,6 +72,10 @@ module.exports = {
 		const path = require('path');
 		const base = t.server.base;
 		await b.go('problet://settings/', 1000);
+		// Кнопок «тёмная тема», «часы» и «дата» по умолчанию на панелях нет: ставим их, чтобы увидеть шестерёнки
+		const baseLay = (await b.fe(`w.problet.getSettings()`)).settings.btnLayout;
+		await set({ btnLayout: { ...baseLay, toolbar: [...baseLay.toolbar, 'darkpage', 'clock', 'date'] } });
+		await b.go('problet://settings/', 1000);
 		await b.fe(`([...d.getElementById('cats').children].find(c => /Панели/.test(c.textContent)).click(), 1)`);
 		const gears = await b.fe(`[...d.querySelectorAll('button[data-opts]')].map(g => g.dataset.opts)`);
 		t.check('шестерёнки на карточках кнопок с настройками', ['darkpage', 'clock', 'date', 'downloads', 'reload', 'newtab'].every((x) => gears.includes(x)), gears);
@@ -185,15 +189,15 @@ module.exports = {
 		lp = await b.page((u) => u === base + '/light');
 		t.check('выключенная — не включается', (await lp.ev('document.documentElement.style.filter')) === '');
 
-		// Боковая панель и пятый промежуток
+		// Боковая панель и промежуток
 		await b.go('problet://settings/', 800);
 		const curLay = (await b.fe('w.problet.getSettings()')).settings.btnLayout;
 		const sideLay = JSON.parse(JSON.stringify(curLay));
-		for (const k of Object.keys(sideLay)) sideLay[k] = sideLay[k].filter((x) => !['history', 'downloads', 'sp5', 'winctl'].includes(x));
-		sideLay.side = ['history', 'sp5', 'downloads', 'winctl'];
+		for (const k of Object.keys(sideLay)) sideLay[k] = sideLay[k].filter((x) => !['history', 'downloads', 'flex~5', 'winctl'].includes(x));
+		sideLay.side = ['history', 'flex~5', 'downloads', 'winctl'];
 		await b.fe(`w.problet.setSettings(${JSON.stringify({ sidebar: 'left', btnLayout: sideLay })})`);
 		await t.sleep(1000);
-		const side = await b.tb.ev(`(() => { const s = document.getElementById('sidebar'); const r = s.getBoundingClientRect(); return { w: r.width, h: r.height, inside: ['history', 'downloads', 'sp5'].every((id) => s.contains(document.getElementById(id))), winctlVertical: getComputedStyle(document.getElementById('winctl')).flexDirection }; })()`);
+		const side = await b.tb.ev(`(() => { const s = document.getElementById('sidebar'); const r = s.getBoundingClientRect(); return { w: r.width, h: r.height, inside: ['history', 'downloads'].every((id) => s.contains(document.getElementById(id))) && !!s.querySelector('[data-inst="flex~5"]'), winctlVertical: getComputedStyle(document.getElementById('winctl')).flexDirection }; })()`);
 		t.check('боковая панель слева: показана, кнопки и промежуток внутри', side.w > 20 && side.h > 200 && side.inside, side);
 		t.check('кнопки окна на боковой панели встают столбцом', side.winctlVertical === 'column', side);
 		const sp = await b.tb.ev(`(() => { const a = document.getElementById('history').getBoundingClientRect(); const z = document.getElementById('downloads').getBoundingClientRect(); return z.top - a.top; })()`);
@@ -232,7 +236,7 @@ module.exports = {
 		t.check('в настройках кнопок окна вид, порядок и размер', opts === 'winctl.style,winctl.order,winctl.size', opts);
 		// Список кнопок в настройках: шестерёнка стоит левее кнопок «назад/вперёд по панели», а та из них, что перебросит
 		// кнопку на другой край панели, нарисована стрелкой с загибом (у остальных обычные стрелки)
-		const withClock = { ...defLay, toolbar: [...defLay.toolbar.filter((x) => x !== 'clock'), 'clock'], hidden: defLay.hidden.filter((x) => x !== 'clock') };
+		const withClock = { ...defLay, toolbar: [...defLay.toolbar.filter((x) => x !== 'clock'), 'clock'] };
 		await set({ btnLayout: withClock });
 		await b.go('problet://settings/', 1200);
 		await b.fe(`([...d.getElementById('cats').children].find(c => /Панели/.test(c.textContent)).click(), 1)`);

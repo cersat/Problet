@@ -69,7 +69,7 @@ function load() {
 	try {
 		const raw = JSON.parse(fs.readFileSync(file(), 'utf8'));
 		const key = unwrapKey(raw.encKey);
-		if (raw && NICK.test(raw.nick || '') && raw.token && key) acc = { nick: raw.nick, token: raw.token, deviceId: /^[a-f0-9]{16}$/.test(raw.deviceId || '') ? raw.deviceId : newDeviceId(), encKey: key, kinds: raw.kinds && typeof raw.kinds === 'object' ? raw.kinds : {}, claim: raw.claim === true };
+		if (raw && NICK.test(raw.nick || '') && raw.token && key) acc = { nick: raw.nick, token: raw.token, deviceId: /^[a-f0-9]{16}$/.test(raw.deviceId || '') ? raw.deviceId : newDeviceId(), encKey: key, kinds: raw.kinds && typeof raw.kinds === 'object' ? raw.kinds : {}, claim: raw.claim === true || raw.reported !== true }; // файл от версии, не сообщавшей систему и имя: отправим их один раз
 	} catch (e) { /* аккаунта на этом устройстве нет */ }
 }
 
@@ -80,7 +80,7 @@ function persist() {
 		} catch (e) { /* файла нет */ }
 		return;
 	}
-	const out = { nick: acc.nick, token: acc.token, deviceId: acc.deviceId, encKey: wrapKey(acc.encKey), kinds: acc.kinds, claim: acc.claim === true };
+	const out = { nick: acc.nick, token: acc.token, deviceId: acc.deviceId, encKey: wrapKey(acc.encKey), kinds: acc.kinds, claim: acc.claim === true, reported: acc.claim !== true };
 	const tmp = file() + '.tmp';
 	fs.writeFileSync(tmp, JSON.stringify(out), { mode: 0o600 });
 	fs.renameSync(tmp, file());

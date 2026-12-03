@@ -42,23 +42,39 @@ const ARROWS = require('./pages/icons').ARROWS; // наборы стрелок �
 // Панели в порядке сверху вниз; page — окно со страницей. Всё, что выше page, находится над страницей, ниже — под ней
 const PANELS = ['tabs', 'toolbar', 'bmbar', 'extra', 'side']; // extra — четвёртая панель: пока на ней нет кнопок, её не видно; side — боковая панель (вертикальная), её порядок среди остальных не задаётся
 const DEFAULT_ORDER = ['tabs', 'toolbar', 'bmbar', 'extra', 'page'];
-// Кнопки на панелях. m:… — главный элемент панели (вкладки, адресная строка, закладки): его нельзя убрать или переселить, он нужен только как точка отсчёта
+// Кнопки на панелях. m:… — главный элемент панели (вкладки, адресная строка, закладки): его можно двигать по панели, но нельзя убрать или переселить на другую панель
 const MAIN_OF = { 'm:tabs': 'tabs', 'm:address': 'toolbar', 'm:bookmarks': 'bmbar' };
-// sp1–sp5 — переменные промежутки: занимают свободное место на панели; на одной панели не больше одного
-const SPACERS = ['sp1', 'sp2', 'sp3', 'sp4', 'sp5'];
 // x:<id расширения> — кнопка расширения, у каждого своя
 const EXT_BTN = /^x:([a-p]{32}|@[a-z0-9][a-z0-9-]{0,39})$/; // расширение Chrome или @аддон Problet
-const BUTTONS = ['spaces', 'newtab', 'winctl', ...SPACERS, 'back', 'forward', 'reload', 'update', 'darkpage', 'translate', 'clock', 'date', 'chars', 'bookmarks', 'passwords', 'notepad', 'history', 'downloads', 'settings'];
+// Кнопок нет «скрытых»: что на панели, то и есть, остальные добавляются из меню. Одна на окно — пока их нельзя размножить (у них свой элемент в окне)
+const BTN_SINGLE = ['spaces', 'winctl', 'update'];
+// Остальные можно ставить по несколько раз: первая зовётся по имени типа, копии — тип~номер (clock~2)
+// flex — переменный промежуток (занимает свободное место), gap — промежуток в одну кнопку, text — надпись, icon — значок без действия
+const BTN_MULTI = ['newtab', 'back', 'forward', 'reload', 'translate', 'darkpage', 'clock', 'date', 'chars', 'bookmarks', 'passwords', 'notepad', 'history', 'downloads', 'settings', 'flex', 'gap', 'text', 'icon'];
+const BTN_COPY = /^([a-z]+)~([2-9]|[1-9]\d)$/;
+const PANEL_LIMIT = 80; // кнопок на одной панели не больше
+// Прежние переменные промежутки sp1–sp5 стали промежутками flex
+const LEGACY_SP = { sp1: 'flex', sp2: 'flex~2', sp3: 'flex~3', sp4: 'flex~4', sp5: 'flex~5' };
+function btnType(id) {
+	const m = BTN_COPY.exec(id);
+	return m ? m[1] : id;
+}
+function validBtn(id, key, customIds) {
+	if (Object.hasOwn(MAIN_OF, id)) return MAIN_OF[id] === key;
+	if (customIds.includes(id) || EXT_BTN.test(id)) return true;
+	return BTN_SINGLE.includes(id) || BTN_MULTI.includes(btnType(id));
+}
 function defaultButtons() {
 	return {
-		tabs: ['spaces', 'm:tabs', 'newtab', 'sp1', 'winctl'],
+		tabs: ['spaces', 'm:tabs', 'newtab', 'flex', 'winctl'],
 		toolbar: ['back', 'forward', 'reload', 'm:address', 'update', 'chars', 'bookmarks', 'passwords', 'history', 'downloads', 'settings'],
-		bmbar: ['m:bookmarks', 'sp3'],
+		bmbar: ['m:bookmarks', 'flex~2'],
 		extra: [],
 		side: [],
-		hidden: ['sp2', 'sp4', 'sp5', 'notepad', 'darkpage', 'translate', 'clock', 'date'],
 	};
 }
+// Расположение по умолчанию в версиях со скрытыми кнопками: по нему возвращаются кнопки, которых в старом файле нет нигде
+const LEGACY_DEFAULT = { tabs: ['spaces', 'm:tabs', 'newtab', 'flex', 'winctl'], toolbar: ['back', 'forward', 'reload', 'm:address', 'update', 'chars', 'bookmarks', 'passwords', 'history', 'downloads', 'settings'], bmbar: ['m:bookmarks', 'flex~3'] };
 
 // Свои кнопки: название, значок и действие (адрес, скрипт на странице или команда браузера)
 const CUSTOM_LIMIT = 20;
@@ -159,6 +175,15 @@ function cleanWinSize(v) {
 	const n = Math.round(Number(v));
 	return String(v).trim() !== '' && Number.isFinite(n) && n >= 50 && n <= 200 ? n : null;
 }
+// Надпись кнопки «Текст»: до 60 знаков, не пустая
+function cleanBtnText(v) {
+	const t = typeof v === 'string' ? v.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 60) : '';
+	return t || null;
+}
+// Рисунок кнопки «Значок»: svg-картинка или пусто (тогда стоит значок по умолчанию)
+function cleanBtnSvg(v) {
+	return typeof v === 'string' && (v === '' || cleanCustomIcon(v)) ? v : null;
+}
 const BTN_OPTIONS = {
 	winctl: { style: ['system', WIN_STYLES], order: ['system', WIN_ORDERS], size: [100, cleanWinSize] },
 	darkpage: { remember: [false, 'bool'] },
@@ -168,23 +193,39 @@ const BTN_OPTIONS = {
 	reload: { hard: [false, 'bool'] },
 	newtab: { incognito: [false, 'bool'] },
 	chars: { names: [false, 'bool'], keep: [false, 'bool'] },
+	text: { text: ['Текст', cleanBtnText] },
+	icon: { svg: ['', cleanBtnSvg] },
 };
-// strict: при сохранении из настроек кривое значение — ошибка, при чтении файла — значение по умолчанию
-function cleanBtnOptions(raw, strict) {
+// У этих кнопок настройки у каждой копии свои (они действуют только в окне панелей); у остальных — общие на тип
+const BTN_OWN_OPTIONS = ['clock', 'date', 'text', 'icon'];
+// Настройки нужны у каждого типа и у копий из layout (clock~2), если у типа они свои
+function cleanBtnOptions(raw, strict, layout) {
 	const r = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+	const ids = Object.keys(BTN_OPTIONS);
+	if (layout) for (const key of PANELS) for (const id of layout[key] || []) if (BTN_COPY.test(id) && BTN_OWN_OPTIONS.includes(btnType(id)) && !ids.includes(id)) ids.push(id);
 	const out = {};
-	for (const [id, keys] of Object.entries(BTN_OPTIONS)) {
+	for (const id of ids) {
+		const type = btnType(id);
 		const src = r[id] && typeof r[id] === 'object' ? r[id] : {};
 		out[id] = {};
-		for (const [k, [def, rule]] of Object.entries(keys)) {
+		for (const [k, [def, rule]] of Object.entries(BTN_OPTIONS[type])) {
 			let v = def;
 			if (src[k] !== undefined) {
 				const ok = rule === 'bool' ? typeof src[k] === 'boolean' : Array.isArray(rule) ? rule.includes(src[k]) : rule(src[k]) !== null;
 				if (ok) v = typeof rule === 'function' ? rule(src[k]) : src[k];
-				else if (strict) throw new Error(id === 'clock' && k === 'tz' ? 'Часовой пояс пишется как смещение от UTC: +4, -3:30, UTC+5:45' : id === 'winctl' && k === 'size' ? 'Размер кнопок окна: число от 50 до 200 процентов' : 'Некорректная настройка кнопки');
+				else if (strict) throw new Error(type === 'clock' && k === 'tz' ? 'Часовой пояс пишется как смещение от UTC: +4, -3:30, UTC+5:45' : type === 'winctl' && k === 'size' ? 'Размер кнопок окна: число от 50 до 200 процентов' : type === 'text' ? 'Надпись кнопки: от 1 до 60 знаков' : 'Некорректная настройка кнопки');
 			}
 			out[id][k] = v;
 		}
+	}
+	return out;
+}
+// Кнопки расширений, убранные с панелей: сами они сюда не возвращаются, пока их не добавят из меню
+function cleanExtOff(raw) {
+	const out = [];
+	for (const id of Array.isArray(raw) ? raw : []) {
+		if (typeof id === 'string' && EXT_BTN.test(id) && !out.includes(id)) out.push(id);
+		if (out.length >= 200) break;
 	}
 	return out;
 }
@@ -199,48 +240,45 @@ function cleanHosts(raw) {
 	return out;
 }
 
-// Расположение кнопок: каждая кнопка ровно в одной панели (или в hidden), главные элементы на своих панелях
+// Расположение кнопок: каждая кнопка ровно на одной панели, главные элементы на своих панелях
 function cleanButtons(raw, customIds = []) {
-	const def = defaultButtons();
 	const r = raw && typeof raw === 'object' ? raw : {};
-	const out = { tabs: [], toolbar: [], bmbar: [], extra: [], side: [], hidden: [] };
+	const out = { tabs: [], toolbar: [], bmbar: [], extra: [], side: [] };
 	const seen = new Set();
-	for (const key of [...PANELS, 'hidden']) {
+	for (const key of PANELS) {
 		if (!Array.isArray(r[key])) continue;
-		for (const id of r[key]) {
-			if (typeof id !== 'string' || seen.has(id)) continue;
-			if (Object.hasOwn(MAIN_OF, id) ? MAIN_OF[id] !== key : !BUTTONS.includes(id) && !customIds.includes(id) && !EXT_BTN.test(id)) continue;
+		for (let id of r[key]) {
+			if (typeof id !== 'string') continue;
+			if (Object.hasOwn(LEGACY_SP, id)) id = LEGACY_SP[id];
+			if (seen.has(id) || !validBtn(id, key, customIds) || out[key].length >= PANEL_LIMIT) continue;
 			seen.add(id);
 			out[key].push(id);
 		}
 	}
-	// чего не хватает — на своё место по умолчанию: после ближайшей из стоявших перед ней кнопок (главные элементы в начале панели)
-	for (const key of PANELS) {
-		def[key].forEach((id, i) => {
-			if (seen.has(id)) return;
-			seen.add(id);
-			if (Object.hasOwn(MAIN_OF, id)) {
-				out[key].unshift(id);
-				return;
-			}
-			for (let j = i - 1; j >= 0; j--) {
-				const at = out[key].indexOf(def[key][j]);
-				if (at >= 0) {
-					out[key].splice(at + 1, 0, id);
-					return;
+	for (const [id, key] of Object.entries(MAIN_OF)) {
+		if (seen.has(id)) continue;
+		seen.add(id);
+		out[key].unshift(id);
+	}
+	// Файл из версии со скрытыми кнопками: скрытые теперь просто убраны, а те, кого не было нигде, встают на прежнее место по умолчанию
+	if (Array.isArray(r.hidden)) {
+		for (const id of r.hidden) if (typeof id === 'string') seen.add(Object.hasOwn(LEGACY_SP, id) ? LEGACY_SP[id] : id);
+		for (const key of Object.keys(LEGACY_DEFAULT)) {
+			LEGACY_DEFAULT[key].forEach((id, i) => {
+				if (seen.has(id)) return;
+				seen.add(id);
+				for (let j = i - 1; j >= 0; j--) {
+					const at = out[key].indexOf(LEGACY_DEFAULT[key][j]);
+					if (at >= 0) {
+						out[key].splice(at + 1, 0, id);
+						return;
+					}
 				}
-			}
-			out[key].push(id);
-		});
+				out[key].push(id);
+			});
+		}
 	}
-	for (const id of def.hidden) if (!seen.has(id)) out.hidden.push(id);
 	for (const id of customIds) if (!seen.has(id)) out.toolbar.push(id); // новая своя кнопка встаёт в конец панели инструментов
-	// переменный промежуток на панели только один, остальные уходят в скрытые
-	for (const key of PANELS) {
-		const extra = out[key].filter((id) => SPACERS.includes(id)).slice(1);
-		out[key] = out[key].filter((id) => !extra.includes(id));
-		out.hidden.push(...extra);
-	}
 	return out;
 }
 
@@ -332,6 +370,7 @@ const SETTING_DEFAULTS = {
 	btnLayout: defaultButtons(),
 	btnMemory: { tabs: [], toolbar: [], bmbar: [], extra: [], side: [] }, // где кнопка стояла на каждой панели, даже когда её там нет
 	btnOptions: null, // заполняется cleanBtnOptions
+	extOff: [], // кнопки расширений, которые убрали с панелей
 	darkSites: [],
 	customButtons: [],
 	arrows: 'tri',
@@ -469,10 +508,10 @@ function settingsReachableByKey(hotkeys) {
 	return !!(Object.hasOwn(h, 'settings') ? h.settings : accel.ACTIONS.find((a) => a.id === 'settings').key);
 }
 
-// Кнопку настроек нельзя скрыть, пока у настроек нет горячей клавиши: иначе до них не добраться
+// Кнопку настроек нельзя убрать, пока у настроек нет горячей клавиши: иначе до них не добраться
 function keepSettingsButton(st) {
-	if (settingsReachableByKey(st.hotkeys) || !st.btnLayout.hidden.includes('settings')) return;
-	st.btnLayout = { ...st.btnLayout, hidden: st.btnLayout.hidden.filter((x) => x !== 'settings'), toolbar: [...st.btnLayout.toolbar, 'settings'] };
+	if (settingsReachableByKey(st.hotkeys) || PANELS.some((k) => st.btnLayout[k].some((id) => btnType(id) === 'settings'))) return;
+	st.btnLayout = { ...st.btnLayout, toolbar: [...st.btnLayout.toolbar, 'settings'] };
 }
 
 function cleanScale(v) {
@@ -565,7 +604,7 @@ function sanitizeSettings(raw) {
 	// Прежняя общая настройка «названия символов» теперь у кнопки таблицы символов
 	const rawOpts = r.btnOptions && typeof r.btnOptions === 'object' && !Array.isArray(r.btnOptions) ? r.btnOptions : {};
 	const oldNames = r.charNames === true && !(rawOpts.chars && rawOpts.chars.names !== undefined);
-	out.btnOptions = cleanBtnOptions(oldNames ? { ...rawOpts, chars: { ...(rawOpts.chars || {}), names: true } } : rawOpts, false);
+	const optsSrc = oldNames ? { ...rawOpts, chars: { ...(rawOpts.chars || {}), names: true } } : rawOpts;
 	out.darkSites = cleanHosts(r.darkSites);
 	out.ntBmHidden = cleanIdList(r.ntBmHidden);
 	out.ntRecentCount = cleanCount(r.ntRecentCount, out.ntRecentCount);
@@ -584,13 +623,14 @@ function sanitizeSettings(raw) {
 		for (const [old, id] of hide) {
 			if (r[old] !== false) continue;
 			for (const key of PANELS) b[key] = b[key].filter((x) => x !== id);
-			b.hidden.push(id);
 		}
 		out.btnLayout = cleanButtons(b, customIds);
 	} else {
 		out.panelOrder = cleanOrder(r.panelOrder);
 		out.btnLayout = cleanButtons(r.btnLayout, customIds);
 	}
+	out.btnOptions = cleanBtnOptions(optsSrc, false, out.btnLayout);
+	out.extOff = cleanExtOff(r.extOff).filter((id) => !PANELS.some((k) => out.btnLayout[k].includes(id)));
 	out.tabsScale = cleanScale(r.tabsScale);
 	out.accent = cleanAccent(r.accent) || 'default';
 	out.uiScale = UI_SCALES.includes(r.uiScale) ? r.uiScale : 100;
@@ -1158,16 +1198,6 @@ function setSettings(patch) {
 		if (!Array.isArray(p.loginTemplates)) throw new Error('Некорректные шаблонные логины');
 		next.loginTemplates = cleanLogins(p.loginTemplates);
 	}
-	if (p.btnOptions !== undefined) {
-		// Можно прислать только часть: остальные кнопки и ключи остаются как есть
-		const merged = JSON.parse(JSON.stringify(next.btnOptions || {}));
-		if (!p.btnOptions || typeof p.btnOptions !== 'object') throw new Error('Некорректная настройка кнопки');
-		for (const [id, v] of Object.entries(p.btnOptions)) {
-			if (!Object.hasOwn(BTN_OPTIONS, id) || !v || typeof v !== 'object') throw new Error('Некорректная настройка кнопки');
-			merged[id] = { ...(merged[id] || {}), ...v };
-		}
-		next.btnOptions = cleanBtnOptions(merged, true);
-	}
 	if (p.darkSites !== undefined) {
 		if (!Array.isArray(p.darkSites)) throw new Error('Некорректный список сайтов');
 		next.darkSites = cleanHosts(p.darkSites);
@@ -1182,14 +1212,30 @@ function setSettings(patch) {
 	}
 	if (p.btnLayout !== undefined) {
 		const clean = cleanButtons(p.btnLayout, next.customButtons.map((c) => c.id));
-		const same = p.btnLayout && typeof p.btnLayout === 'object' && Object.keys(clean).every((k) => Array.isArray(p.btnLayout[k]) && p.btnLayout[k].join() === clean[k].join());
+		const same = p.btnLayout && typeof p.btnLayout === 'object' && PANELS.every((k) => Array.isArray(p.btnLayout[k]) && p.btnLayout[k].join() === clean[k].join());
 		if (!same) throw new Error('Некорректное расположение кнопок');
 		const mem = cleanMemory(next.btnMemory);
 		const cur = data.settings;
 		for (const key of PANELS) mem[key] = mergeMemory(mergeMemory(mem[key], cur.btnLayout[key]), clean[key]).slice(0, 200);
 		next.btnMemory = mem;
 		next.btnLayout = clean;
+		next.extOff = next.extOff.filter((id) => !PANELS.some((k) => clean[k].includes(id)));
 	}
+	if (p.extOff !== undefined) {
+		if (!Array.isArray(p.extOff)) throw new Error('Некорректный список кнопок расширений');
+		next.extOff = cleanExtOff(p.extOff).filter((id) => !PANELS.some((k) => next.btnLayout[k].includes(id)));
+	}
+	if (p.btnOptions !== undefined) {
+		// Можно прислать только часть: остальные кнопки и ключи остаются как есть
+		const merged = cleanBtnOptions(next.btnOptions, false, next.btnLayout); // с настройками копий, которые только что встали на панели
+		if (!p.btnOptions || typeof p.btnOptions !== 'object') throw new Error('Некорректная настройка кнопки');
+		for (const [id, v] of Object.entries(p.btnOptions)) {
+			if (!Object.hasOwn(merged, id) || !v || typeof v !== 'object') throw new Error('Некорректная настройка кнопки');
+			merged[id] = { ...(merged[id] || {}), ...v };
+		}
+		next.btnOptions = cleanBtnOptions(merged, true, next.btnLayout);
+	}
+	next.btnOptions = cleanBtnOptions(next.btnOptions, false, next.btnLayout); // у убранных копий настроек не остаётся
 	if (p.startupUrl !== undefined) {
 		const u = str(p.startupUrl, 2048).trim();
 		if (/^(javascript|vbscript):/i.test(u)) throw new Error('Некорректный адрес стартовой страницы');
