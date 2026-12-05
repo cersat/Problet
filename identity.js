@@ -101,8 +101,8 @@ function applyHeaders(headers, profile, dnt) {
 }
 
 // Что страница увидит в navigator (preload подставляет это в основной мир)
-function pagePayload(profile, dnt) {
-	return { kind: profile.kind, brands: profile.brands, fullBrands: profile.fullBrands, platform: profile.platform, full: profile.full, dnt: !!dnt, userAgent: profile.plain || profile.hide ? profile.userAgent : null, hide: !!profile.hide };
+function pagePayload(profile, dnt, gpc) {
+	return { kind: profile.kind, brands: profile.brands, fullBrands: profile.fullBrands, platform: profile.platform, full: profile.full, dnt: !!dnt, gpc: !!gpc, userAgent: profile.plain || profile.hide ? profile.userAgent : null, hide: !!profile.hide };
 }
 
 module.exports = { PROFILES, build, applyHeaders, pagePayload, fmt };

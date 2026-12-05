@@ -5,6 +5,8 @@
 const fs = require('fs');
 const { fileURLToPath } = require('url');
 const path = require('path');
+const adlists = require('./adlists');
+const phish = require('./phish');
 
 const URLS = ['http://*/*', 'https://*/*', 'file:///*'];
 
@@ -64,7 +66,7 @@ function isBlockedHost(host, kinds = BOTH) {
 	let h = String(host).toLowerCase().replace(/\.$/, '');
 	if (kinds.ads && /^adservice\.google\.[a-z.]+$/.test(h)) return true; // adservice.google.<любая страна>
 	for (;;) {
-		if ((kinds.ads && domains.has(h)) || (kinds.trackers && trackers.has(h))) return true;
+		if ((kinds.ads && (domains.has(h) || adlists.hasDomain(h))) || (kinds.trackers && trackers.has(h))) return true;
 		const dot = h.indexOf('.');
 		if (dot < 0) return false;
 		h = h.slice(dot + 1);
@@ -292,13 +294,21 @@ function start(session, store) {
 				return;
 			}
 		}
-		const kinds = { ads: !!s.adblock, trackers: !!s.blockTrackers };
+		const off = pageIsOff(details, s.adblockSites); // на этом сайте блокировщик выключен
+		if (s.phishWarn && details.resourceType === 'mainFrame') {
+			const to = phish.redirect(details);
+			if (to) {
+				callback({ redirectURL: to });
+				return;
+			}
+		}
+		const kinds = { ads: !!s.adblock && !off, trackers: !!s.blockTrackers && !off };
 		const block = (kinds.ads || kinds.trackers) && details.resourceType !== 'mainFrame' && ((isBlocked(details, kinds) && (s.adblockYoutube || !fromYoutube(details))) || isCustomBlocked(details.url, s.customBlock));
 		let host = '';
 		try {
 			host = new URL(details.url).hostname;
 		} catch (e) { /* адрес не разобрался */ }
-		if (s.adblock && isAdShieldHost(host)) {
+		if (s.adblock && !off && isAdShieldHost(host)) {
 			if (observer) observer({ host, type: details.resourceType, blocked: true });
 			blocked++;
 			store.addBlocked();
@@ -339,13 +349,55 @@ const COOKIE_CSS = [
 	'.cookie-consent', '#usercentrics-root', '#didomi-host', '.osano-cm-window', 'div[id^="sp_message_container"]',
 ].join(',\n') + ' { display: none !important; }';
 
+// Сайты, на которых блокировщик выключен (настройка adblockSites): домен и его поддомены
+let offText = null;
+let offSet = new Set();
+function isSiteOff(host, text) {
+	if (text !== offText) {
+		offText = text;
+		offSet = new Set(String(text || '').split('\n').map((l) => l.trim().toLowerCase()).filter((l) => l && !l.startsWith('#')));
+	}
+	if (!offSet.size) return false;
+	let h = String(host).toLowerCase().replace(/\.$/, '');
+	for (;;) {
+		if (offSet.has(h)) return true;
+		const dot = h.indexOf('.');
+		if (dot < 0) return false;
+		h = h.slice(dot + 1);
+	}
+}
+
+// Страница, с которой идёт запрос, выключила блокировщик?
+function pageIsOff(details, text) {
+	if (!text) return false;
+	try {
+		const wc = details.webContents;
+		if (wc && !wc.isDestroyed()) return isSiteOff(new URL(wc.getURL()).hostname, text);
+	} catch (e) { /* адрес не разобрался */ }
+	return false;
+}
+
+// Свои правила скрытия: строки «домены | селектор»
+function customHideFor(host, text) {
+	const h = String(host).toLowerCase();
+	const out = [];
+	for (const line of String(text || '').split('\n')) {
+		const i = line.indexOf('|');
+		if (i < 0 || line.trim().startsWith('#')) continue;
+		const hosts = line.slice(0, i).split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+		const selector = line.slice(i + 1).trim();
+		if (selector && hosts.some((d) => h === d || h.endsWith('.' + d))) out.push(selector);
+	}
+	return out;
+}
+
 // Косметические правила конкретных сайтов: CSS для адреса страницы или пустая строка
-function siteCss(host) {
+function siteCss(host, custom = '') {
 	const h = String(host).toLowerCase().replace(/\.$/, '');
-	const list = siteRules.filter((r) => r.hosts.some((d) => h === d || h.endsWith('.' + d))).map((r) => r.selector);
+	const list = [...siteRules.filter((r) => r.hosts.some((d) => h === d || h.endsWith('.' + d))).map((r) => r.selector), ...adlists.hideFor(h), ...customHideFor(h, custom)];
 	return list.map((sel) => sel + ' { display: none !important; }').join('\n'); // по правилу на селектор: один непонятный не отменяет остальные
 }
 
 const blockedCount = () => blocked;
 
-module.exports = { setAddonRules, setGate, localRedirect, allowInsecure, httpsRedirect, httpsFallback, isCustomBlocked, insecureRedirect, observe, isYoutubeHost, COSMETIC_CSS, COOKIE_CSS, siteCss, blockedResponse, start, load, isBlocked, isBlockedHost, blockedCount };
+module.exports = { setAddonRules, setGate, localRedirect, allowInsecure, httpsRedirect, httpsFallback, isCustomBlocked, insecureRedirect, observe, isYoutubeHost, COSMETIC_CSS, COOKIE_CSS, siteCss, isSiteOff, customHideFor, blockedResponse, start, load, isBlocked, isBlockedHost, blockedCount };

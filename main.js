@@ -8,6 +8,9 @@ const store = require('./store');
 const cache = require('./cache');
 const adblock = require('./adblock');
 const identity = require('./identity');
+const netp = require('./netprivacy');
+const phish = require('./phish');
+const adlists = require('./adlists');
 const updater = require('./updater');
 const importer = require('./importer');
 const extensions = require('./extensions');
@@ -297,7 +300,7 @@ const m = {
 	},
 };
 
-const INTERNAL_PAGES = new Set(['settings', 'bookmarks', 'newtab', 'history', 'downloads', 'passwords', 'version', 'spaces', 'chars', 'insecure', 'blocklist', 'cookies', 'pwsave', 'pwfill', 'files', 'svgedit', 'folder', 'bmstar', 'offline', 'game', 'parental', 'notepad', 'terminal', 'welcome']);
+const INTERNAL_PAGES = new Set(['settings', 'bookmarks', 'newtab', 'history', 'downloads', 'passwords', 'version', 'spaces', 'chars', 'insecure', 'phishing', 'blocklist', 'cookies', 'pwsave', 'pwfill', 'files', 'svgedit', 'folder', 'bmstar', 'offline', 'game', 'parental', 'notepad', 'terminal', 'welcome']);
 const FIND_WIDTH = 390;
 const FIND_HEIGHT = 46;
 const NEWTAB = 'problet://newtab/';
@@ -1422,9 +1425,10 @@ function wireTab(tab) {
 	// Включённый блокировщик прячет остатки рекламы на самой странице
 	wc.on('dom-ready', () => {
 		if (!/^(https?|file):/i.test(wc.getURL())) return;
-		if (settings().adblock && (settings().adblockYoutube || !adblock.isYoutubeHost(new URL(wc.getURL()).hostname))) {
+		const host = new URL(wc.getURL()).hostname;
+		if (settings().adblock && !adblock.isSiteOff(host, settings().adblockSites) && (settings().adblockYoutube || !adblock.isYoutubeHost(host))) {
 			wc.insertCSS(adblock.COSMETIC_CSS).catch(() => {});
-			const site = adblock.siteCss(new URL(wc.getURL()).hostname);
+			const site = adblock.siteCss(host, settings().customHide);
 			if (site) wc.insertCSS(site).catch(() => {});
 		}
 		if (settings().hideCookieBanners) wc.insertCSS(adblock.COOKIE_CSS).catch(() => {});
@@ -2974,6 +2978,24 @@ function showPageMenu(tab, params) {
 			t.push(...fromExt);
 		}
 	}
+	if (settings().adblock && web(pageUrl) && !tab.incognito && !params.isEditable) {
+		sep();
+		const host = (() => {
+			try {
+				return new URL(pageUrl).hostname.toLowerCase();
+			} catch (e) {
+				return '';
+			}
+		})();
+		const off = adblock.isSiteOff(host, settings().adblockSites);
+		item('Спрятать элемент на странице', () => wc.send('adblock:pick-start'), !off && !!host);
+		item(off ? 'Включить блокировщик на этом сайте' : 'Выключить блокировщик на этом сайте', () => {
+			const lines = (settings().adblockSites || '').split('\n').filter((l) => l.trim());
+			const next = off ? lines.filter((l) => !(host === l.trim().toLowerCase() || host.endsWith('.' + l.trim().toLowerCase()))) : [...lines, host];
+			store.setSettings({ adblockSites: next.join('\n') });
+			wc.reload();
+		}, !!host);
+	}
 	sep();
 	item('Скриншот страницы', () => screenshotPage());
 	item('Печать…', () => printPage());
@@ -3308,11 +3330,34 @@ function attachIdentity(ses, withCache) {
 		const headers = { ...details.requestHeaders };
 		if (withCache) cache.tweakRequest(details, headers);
 		identity.applyHeaders(headers, profileFor(details.url), settings().dnt);
+		netp.requestHeaders(details, headers, settings(), !withCache);
 		addons.requestHeaders(details, headers);
 		if (!safeMode) extapi.requestHeaders(details, headers);
 		callback({ requestHeaders: headers });
 	});
 }
+
+// Выбор элемента для блокировки: страница присылает селектор, правило запоминается для её сайта и действует сразу
+ipcMain.on('adblock:pick-hint', (e) => {
+	e.returnValue = tr('Выбери блок, который нужно спрятать. Esc — отмена');
+});
+ipcMain.on('adblock:pick-done', (e, r) => {
+	const tab = tabs.find((t) => !t.view.virtual && t.view.webContents === e.sender);
+	if (!tab || tab.incognito || !r || typeof r.selector !== 'string') return;
+	const selector = r.selector.trim();
+	if (!selector || selector.length > 300 || /[{};\n\r|]/.test(selector)) return;
+	let host = '';
+	try {
+		host = new URL(e.sender.getURL()).hostname.toLowerCase();
+	} catch (err) {
+		return;
+	}
+	if (!host) return;
+	const line = host + ' | ' + selector;
+	const cur = settings().customHide || '';
+	if (!cur.split('\n').some((l) => l.trim() === line)) store.setSettings({ customHide: (cur && !cur.endsWith('\n') ? cur + '\n' : cur) + line });
+	e.sender.insertCSS(selector + ' { display: none !important; }').catch(() => {});
+});
 
 // Заглушка вместо рекламы YouTube: односекундное видео «Реклама заблокирована» (pages/adstub.webm). Страница создаёт из него blob:, поэтому отдаём байты
 let adStubB64 = null;
@@ -3333,7 +3378,7 @@ ipcMain.on('adblock:youtube', (e) => {
 
 ipcMain.on('identity:get', (e) => {
 	const url = (e.senderFrame && e.senderFrame.url) || e.sender.getURL();
-	const payload = identity.pagePayload(profileFor(url) || identity.build('problet', app.getVersion(), false, !!settings().hideSystem), settings().dnt);
+	const payload = identity.pagePayload(profileFor(url) || identity.build('problet', app.getVersion(), false, !!settings().hideSystem), settings().dnt, settings().gpc);
 	// Сайт Problet видит настоящую систему независимо от маскировки и приватности: по ней он предлагает нужный файл для скачивания
 	// Акцентный цвет браузера (problet.mainColor и --problet-main-color): сайтам — если не включено «Скрывать метаданные системы», сайту Problet — всегда
 	if (ipcApp.isOwnSite(url) || !settings().hideSystem) payload.mainColor = accentColor(settings().accent);
@@ -3381,6 +3426,22 @@ function applySettings() {
 	layout();
 	sendTabs();
 	cache.checkRetention();
+	applyNetwork(false);
+}
+
+// DNS через HTTPS, прокси, внешние списки блокировки и список фишинга: применяются при запуске и когда меняются их настройки
+let netSig = '';
+function applyNetwork(first) {
+	const s = settings();
+	const sig = JSON.stringify([s.doh, s.dohUrl, s.proxyMode, s.proxyType, s.proxyHost, s.proxyPort, s.adblockLists, s.phishWarn]);
+	if (sig === netSig) return;
+	const prev = netSig ? JSON.parse(netSig) : null;
+	netSig = sig;
+	const changed = (i) => !prev || prev[i] !== JSON.parse(sig)[i];
+	if (first || changed(0) || changed(1)) netp.applyDns(s);
+	if (first || [2, 3, 4, 5].some(changed)) netp.applyProxy([session.defaultSession, ...(incSession ? [incSession] : [])], s).catch(() => {});
+	if (first || changed(6)) adlists.sync(s.adblockLists).catch(() => {});
+	if (s.phishWarn && (first || changed(7))) phish.update().catch(() => {});
 }
 
 ipcMain.on('theme:get', (e) => {
@@ -3995,6 +4056,11 @@ handle('settings:set', (patch) => {
 	applySettings();
 	return result;
 });
+handle('adlists:status', () => adlists.status());
+handle('adlists:update', async () => {
+	await adlists.sync(settings().adblockLists, true);
+	return adlists.status();
+});
 handle('dir:pick', async () => {
 	const r = await dialog.showOpenDialog(win, { title: 'Папка для загрузок', defaultPath: downloadDir(), properties: ['openDirectory', 'createDirectory'] });
 	if (r.canceled || !r.filePaths[0]) return { canceled: true };
@@ -4050,6 +4116,13 @@ ipcMain.handle('search:run', (e, text) => {
 const ipcFiles = require('./ipc-files')(m);
 require('./ipc-terminal')(m);
 
+handle('phishing:proceed', (url) => {
+	const u = new URL(String(url));
+	if (!/^https?:$/.test(u.protocol)) throw new Error('Неверный адрес');
+	phish.allow(u.hostname);
+	const tab = tabs.find((t) => t.id === activeId);
+	if (tab && !tab.view.webContents.isDestroyed()) tab.view.webContents.loadURL(u.href);
+});
 handle('insecure:proceed', (url) => {
 	const u = new URL(String(url));
 	if (u.protocol !== 'http:') throw new Error('Неверный адрес');
@@ -4691,6 +4764,11 @@ function incognitoSession() {
 	incSession.protocol.handle('problet', internalHandler);
 	adblock.start(incSession, store);
 	attachIdentity(incSession, false);
+	incSession.webRequest.onHeadersReceived({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
+		const headers = { ...(details.responseHeaders || {}) };
+		callback(netp.responseHeaders(details, headers, settings(), true) ? { responseHeaders: headers } : {});
+	});
+	netp.applyProxy([incSession], settings());
 	installPermissions(incSession, true);
 	setupDownloads(incSession, true);
 	if (profile) incSession.setUserAgent(profile.userAgent);
@@ -4952,11 +5030,17 @@ app.whenReady().then(() => {
 	vault.setAutoLock(settings().pwLock);
 	nativeTheme.themeSource = settings().darkTheme ? 'dark' : 'light';
 	registerInternalPages();
-	cache.setResponseHook((d, h) => !safeMode && extapi.responseHeaders(d, h));
+	cache.setResponseHook((d, h) => {
+		const ext = !safeMode && extapi.responseHeaders(d, h);
+		return netp.responseHeaders(d, h, settings(), false) || ext;
+	});
 	cache.start(session.defaultSession, store);
 	adblock.setGate(ipcParental.parentalGate);
 	adblock.setAddonRules((d) => addons.beforeRequest(d) || extapi.beforeRequest(d));
 	adblock.start(session.defaultSession, store);
+	adlists.init(app.getPath('userData'));
+	phish.init(app.getPath('userData'));
+	applyNetwork(true);
 	startIdentity(session.defaultSession);
 	setupDownloads(session.defaultSession);
 	extensions.setLog(log);
@@ -5037,7 +5121,15 @@ function startHeadless() {
 	});
 }
 
-app.on('before-quit', () => {
+// Очистка данных при выходе: закрытие откладывается, пока стираются выбранные данные
+let exitCleared = false;
+app.on('before-quit', (e) => {
+	if (!exitCleared && netp.needsClear(settings())) {
+		e.preventDefault();
+		exitCleared = true;
+		netp.clearOnExit(settings(), [session.defaultSession, ...(incSession ? [incSession] : [])], store).finally(() => app.quit());
+		return;
+	}
 	store.flush();
 	parental.flush();
 });

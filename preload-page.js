@@ -105,6 +105,8 @@ if (location.protocol === 'problet:' && !isToolbar) {
 		reportError: (text) => ipcRenderer.send('page:error', String(text)),
 		getSettings: () => call('settings:get'),
 		setSettings: (patch) => call('settings:set', patch),
+		adlistsStatus: () => call('adlists:status'),
+		adlistsUpdate: () => call('adlists:update'),
 		setSafeMode: (on) => call('safe:set', !!on),
 		clearSearchHistory: () => call('history:clear'),
 		clearCache: () => call('cache:clear'),
@@ -197,6 +199,7 @@ if (location.protocol === 'problet:' && !isToolbar) {
 		debug: (action) => call('debug:run', action),
 		restart: () => call('app:restart'),
 		insecureProceed: (url) => call('insecure:proceed', url),
+		phishingProceed: (url) => call('phishing:proceed', url),
 		openInNewTab: (name) => call('page:open-tab', name),
 		homeOpen: (what) => call('home:open', what),
 		welcomeDone: () => call('welcome:done'),
@@ -548,6 +551,7 @@ if (location.protocol !== 'problet:' && window === window.top) {
 			};
 			const nav = Navigator.prototype;
 			if (id.dnt) def(nav, 'doNotTrack', () => '1');
+			if (id.gpc) def(nav, 'globalPrivacyControl', () => true);
 			if (id.userAgent) {
 				def(nav, 'userAgent', () => id.userAgent);
 				def(nav, 'appVersion', () => id.userAgent.replace('Mozilla/', ''));
@@ -616,6 +620,93 @@ if (location.protocol !== 'problet:' && window === window.top) {
 		if (id.kind === 'problet') contextBridge.exposeInMainWorld('isProblet', true);
 		webFrame.executeJavaScript(code);
 	} catch (e) { /* без подмены страница всё равно работает */ }
+}
+
+// Выбор элемента для блокировки: пункт меню страницы включает режим, клик по блоку прячет его и запоминает правило для этого сайта
+if (/^https?:$/.test(location.protocol) && window === window.top) {
+	let stop = null;
+	const cssPath = (el) => {
+		const ok = (sel) => {
+			try {
+				return document.querySelectorAll(sel).length === 1;
+			} catch (e) {
+				return false;
+			}
+		};
+		const esc = (v) => (window.CSS && CSS.escape ? CSS.escape(v) : v.replace(/[^\w-]/g, '\\$&'));
+		const steady = (v) => v && v.length <= 40 && !/\d{3,}/.test(v) && !/^[a-f0-9]{8,}$/i.test(v); // имена из случайных цифр у сайтов меняются при каждой загрузке
+		const parts = [];
+		for (let cur = el; cur && cur.nodeType === 1 && cur !== document.documentElement; cur = cur.parentElement) {
+			let part = cur.tagName.toLowerCase();
+			if (steady(cur.id)) {
+				parts.unshift('#' + esc(cur.id));
+				if (ok(parts.join(' > '))) break;
+				continue;
+			}
+			const classes = [...cur.classList].filter(steady).slice(0, 3);
+			if (classes.length) part += classes.map((c) => '.' + esc(c)).join('');
+			const same = cur.parentElement ? [...cur.parentElement.children].filter((x) => x.tagName === cur.tagName) : [];
+			if (same.length > 1 && !classes.length) part += ':nth-of-type(' + (same.indexOf(cur) + 1) + ')';
+			parts.unshift(part);
+			if (ok(parts.join(' > '))) break;
+		}
+		return parts.join(' > ');
+	};
+	const start = () => {
+		if (stop) stop();
+		const box = document.createElement('div');
+		box.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;border:2px solid #e5484d;background:rgba(229,72,77,.18);display:none;box-sizing:border-box';
+		const tip = document.createElement('div');
+		tip.textContent = ipcRenderer.sendSync('adblock:pick-hint');
+		tip.style.cssText = 'position:fixed;z-index:2147483647;left:50%;top:12px;transform:translateX(-50%);padding:8px 14px;border-radius:8px;background:#20202b;color:#e8e8f0;font:14px system-ui,sans-serif;pointer-events:none;box-shadow:0 2px 12px rgba(0,0,0,.4)';
+		document.documentElement.append(box, tip);
+		let target = null;
+		const at = (x, y) => {
+			const el = document.elementFromPoint(x, y);
+			return el && el !== document.documentElement && el !== document.body ? el : null;
+		};
+		const move = (e) => {
+			target = at(e.clientX, e.clientY);
+			if (!target) {
+				box.style.display = 'none';
+				return;
+			}
+			const r = target.getBoundingClientRect();
+			box.style.cssText += ';display:block;left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px';
+		};
+		const swallow = (e) => {
+			e.preventDefault();
+			e.stopPropagation();
+			e.stopImmediatePropagation();
+		};
+		const click = (e) => {
+			swallow(e);
+			const el = target;
+			stop();
+			if (!el) return;
+			const selector = cssPath(el);
+			if (selector) ipcRenderer.send('adblock:pick-done', { selector });
+		};
+		const key = (e) => {
+			if (e.key !== 'Escape') return;
+			swallow(e);
+			stop();
+		};
+		document.addEventListener('mousemove', move, true);
+		document.addEventListener('click', click, true);
+		for (const type of ['mousedown', 'mouseup', 'pointerdown', 'pointerup', 'contextmenu']) document.addEventListener(type, swallow, true);
+		document.addEventListener('keydown', key, true);
+		stop = () => {
+			document.removeEventListener('mousemove', move, true);
+			document.removeEventListener('click', click, true);
+			for (const type of ['mousedown', 'mouseup', 'pointerdown', 'pointerup', 'contextmenu']) document.removeEventListener(type, swallow, true);
+			document.removeEventListener('keydown', key, true);
+			box.remove();
+			tip.remove();
+			stop = null;
+		};
+	};
+	ipcRenderer.on('adblock:pick-start', start);
 }
 
 // Реклама YouTube приходит с тех же адресов, что и видео, поэтому по доменам её не отрезать: вырезаем её из ответов плеера, прячем рекламные блоки и пропускаем то, что всё же показалось

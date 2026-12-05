@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ru">
+<head>
+	<meta charset="utf-8">
+	<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src * data:">
+	<script src="i18n-en.js"></script>
+	<script src="i18n.js"></script>
+	<title>Возможный фишинг</title>
+	<link rel="stylesheet" href="theme.css">
+	<link rel="stylesheet" href="common.css">
+	<link rel="stylesheet" href="insecure.css">
+</head>
+<body class="insecure-page">
+	<main>
+		<h1>Возможный фишинг</h1>
+		<p>Сайт <b id="host"></b> есть в списке фишинговых сайтов. Такие сайты притворяются настоящими, чтобы выманить пароли, данные карт и коды из сообщений, поэтому ничего здесь не вводите.</p>
+		<p class="url" id="url"></p>
+		<div class="row">
+			<button class="primary" id="back">Назад</button>
+			<button id="go">Всё равно открыть</button>
+		</div>
+	</main>
+	<script src="phishing.js"></script>
+</body>
+</html>

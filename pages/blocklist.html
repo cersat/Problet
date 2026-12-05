@@ -5,16 +5,35 @@
 	<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src * data:">
 	<script src="i18n-en.js"></script>
 	<script src="i18n.js"></script>
-	<title>Свой список блокировки</title>
+	<title>Списки блокировки</title>
 	<link rel="stylesheet" href="theme.css">
 	<link rel="stylesheet" href="common.css">
 	<link rel="stylesheet" href="blocklist.css">
 </head>
 <body class="blocklist-page">
 	<main>
-		<h1>Свой список блокировки</h1>
+		<h1>Списки блокировки</h1>
+
+		<h2>Свой список блокировки</h2>
 		<p class="hint" data-html>Один домен или адрес на строку. Домен блокирует и все его поддомены (<code>example.com</code>), с путём блокируются адреса, начинающиеся с него (<code>example.com/ads/</code>). Строки с <code>#</code> в начале — комментарии. Блокируются запросы, которые страницы подгружают сами; работает при включённой блокировке рекламы.</p>
-		<textarea id="list" spellcheck="false" autocomplete="off" placeholder="ads.example.com&#10;tracker.example.org/pixel"></textarea>
+		<textarea id="list" data-key="customBlock" spellcheck="false" autocomplete="off" placeholder="ads.example.com&#10;tracker.example.org/pixel"></textarea>
+
+		<h2>Сайты без блокировщика</h2>
+		<p class="hint">Один домен на строку. На этих сайтах и их поддоменах не блокируются запросы и не прячутся блоки. Добавить сайт можно и из меню страницы.</p>
+		<textarea id="sites" data-key="adblockSites" spellcheck="false" autocomplete="off" placeholder="example.com"></textarea>
+
+		<h2>Спрятанные элементы</h2>
+		<p class="hint" data-html>Строка: домены через запятую, <code>|</code>, селектор CSS. Правила появляются сами, когда в меню страницы выбираешь «Спрятать элемент на странице»; здесь их можно править и удалять.</p>
+		<textarea id="hide" data-key="customHide" spellcheck="false" autocomplete="off" placeholder="example.com | .banner &gt; .ad"></textarea>
+
+		<h2>Внешние списки</h2>
+		<p class="hint">Адреса списков в формате Adblock Plus (EasyList, EasyPrivacy, RU AdList), файлов hosts или просто доменов: по одному https-адресу на строку. Списки скачиваются раз в сутки. Из них берутся правила блокировки доменов и правила скрытия для отдельных сайтов; остальные правила (по пути, регулярные выражения, исключения, общие для всех сайтов) пропускаются.</p>
+		<textarea id="lists" data-key="adblockLists" spellcheck="false" autocomplete="off" placeholder="https://easylist.to/easylist/easylist.txt"></textarea>
+		<div id="lists-status" class="status"></div>
+		<div class="row">
+			<button id="update">Обновить списки сейчас</button>
+		</div>
+
 		<div class="row">
 			<button class="primary" id="save">Сохранить</button>
 			<span id="note" class="note"></span>

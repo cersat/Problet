@@ -14,3 +14,9 @@
 }
 .blocklist-page .row { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
 .blocklist-page .note { color: var(--muted); }
+.blocklist-page h2 { font-size: 16px; margin: 24px 0 6px; }
+.blocklist-page textarea { height: 18vh; }
+.blocklist-page code { background: var(--control); padding: 1px 4px; border-radius: 4px; }
+.blocklist-page .status { margin-top: 10px; line-height: 1.5; }
+.blocklist-page .status small { color: var(--muted); }
+.blocklist-page .status > div { margin-bottom: 8px; word-break: break-all; }

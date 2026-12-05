@@ -341,6 +341,23 @@ const SETTING_DEFAULTS = {
 	welcomeDone: false, // страница первого запуска уже показана (у профилей, созданных до неё, сразу true)
 	ntRecentCount: 8,
 	dnt: false,
+	gpc: false, // Global Privacy Control: заголовок Sec-GPC: 1 и navigator.globalPrivacyControl
+	referrer: 'default', // Referer на другие сайты: default — как у сайта, origin — только адрес сайта, none — не отправлять
+	doh: 'off', // DNS через HTTPS: off, cloudflare, google, quad9, custom
+	dohUrl: '', // шаблон своего сервера DNS через HTTPS (https://…/dns-query)
+	proxyMode: 'system', // system — как в системе, manual — свой прокси, off — без прокси
+	proxyType: 'http', // http или socks5
+	proxyHost: '',
+	proxyPort: '',
+	thirdCookies: 'allow', // сторонние куки: allow — разрешены, incognito — блокируются в инкогнито, block — всегда
+	clearExitCookies: false, // при выходе стирать куки
+	clearExitCache: false, // кеш
+	clearExitHistory: false, // историю посещений
+	clearExitSites: false, // остальные данные сайтов (localStorage, IndexedDB и т.д.)
+	phishWarn: false, // предупреждать о страницах из списка фишинговых сайтов
+	adblockSites: '', // сайты, где блокировщик выключен: по домену на строку
+	customHide: '', // свои спрятанные элементы: «домены | селектор» на строку
+	adblockLists: '', // адреса внешних списков блокировки, по одному на строку
 	hideSystem: false,
 	syncBookmarks: false, // синхронизировать закладки с аккаунтом Problet
 	syncSettings: false, // синхронизировать настройки
@@ -401,7 +418,7 @@ const SETTING_DEFAULTS = {
 	bmBackupKeep: '10', // сколько последних копий хранить
 	hotkeys: {}, // только изменённые: { действие: 'Ctrl+Shift+X' }, пустая строка — клавиша отключена
 };
-const BOOL_SETTINGS = ['pageTranslate', 'showUrlInTabs', 'showTabIcons', 'settingsAsTab', 'darkTheme', 'cacheIcons', 'cachePages', 'cacheImages', 'cacheFonts', 'cacheMedia', 'cacheScripts', 'askDownload', 'saveHistory', 'adblock', 'blockTrackers', 'adblockYoutube', 'adblockStub', 'hideCookieBanners', 'calcSuggest', 'searchSuggest', 'dnt', 'autoUpdate', 'updateFaster', 'autoRestart', 'pwOffer', 'pwFill', 'pwGenerate', 'urlSuggest', 'incognitoAsk', 'bmOnlyIcons', 'bookmarksBar', 'tabsTwoRows', 'spacesPopup', 'spacesMerged', 'noDuplicateTabs', 'freezeStart', 'freezeSpaces', 'freezeDiscard', 'warnInsecure', 'httpsOnly', 'hideSystem', 'bmNewTab', 'engineSuggest', 'topSites', 'ntTitle', 'ntSearch', 'ntBookmarks', 'ntRecent', 'notepadDefault', 'welcomeDone', 'syncBookmarks', 'syncSettings', 'syncPasswords', 'syncSpaces', 'syncTabs'];
+const BOOL_SETTINGS = ['pageTranslate', 'showUrlInTabs', 'showTabIcons', 'settingsAsTab', 'darkTheme', 'cacheIcons', 'cachePages', 'cacheImages', 'cacheFonts', 'cacheMedia', 'cacheScripts', 'askDownload', 'saveHistory', 'adblock', 'blockTrackers', 'adblockYoutube', 'adblockStub', 'hideCookieBanners', 'calcSuggest', 'searchSuggest', 'dnt', 'autoUpdate', 'updateFaster', 'autoRestart', 'pwOffer', 'pwFill', 'pwGenerate', 'urlSuggest', 'incognitoAsk', 'bmOnlyIcons', 'bookmarksBar', 'tabsTwoRows', 'spacesPopup', 'spacesMerged', 'noDuplicateTabs', 'freezeStart', 'freezeSpaces', 'freezeDiscard', 'warnInsecure', 'httpsOnly', 'hideSystem', 'bmNewTab', 'engineSuggest', 'topSites', 'ntTitle', 'ntSearch', 'ntBookmarks', 'ntRecent', 'notepadDefault', 'welcomeDone', 'syncBookmarks', 'syncSettings', 'syncPasswords', 'syncSpaces', 'syncTabs', 'gpc', 'clearExitCookies', 'clearExitCache', 'clearExitHistory', 'clearExitSites', 'phishWarn'];
 const ENUM_SETTINGS = {
 	startup: ['newtab', 'url', 'session'],
 	tabOverflow: ['shrink', 'scroll'],
@@ -409,6 +426,11 @@ const ENUM_SETTINGS = {
 	contrast: Object.keys(CONTRASTS),
 	cacheKeep: ['always', 'month', 'week', 'day', 'hour', 'restart'],
 	maskAs: ['chrome', 'problet', 'firefox'],
+	referrer: ['default', 'origin', 'none'],
+	doh: ['off', 'cloudflare', 'google', 'quad9', 'custom'],
+	proxyMode: ['system', 'manual', 'off'],
+	proxyType: ['http', 'socks5'],
+	thirdCookies: ['allow', 'incognito', 'block'],
 	sidebar: ['off', 'left', 'right'],
 	tabsPos: ['row', 'left', 'right'], // row — панель вкладок в ряду остальных панелей, left/right — сбоку от страницы
 	tabsAlign: ['bottom', 'center', 'top'], // где на растянутой панели вкладок стоят кнопки и прочие элементы, которые не растягиваются
@@ -450,6 +472,37 @@ function defaults() {
 
 function newId() {
 	return crypto.randomUUID();
+}
+
+// Свой сервер DNS через HTTPS: адрес https:// без пробелов
+function cleanDohUrl(v) {
+	const t = typeof v === 'string' ? v.trim() : '';
+	return t.length <= 300 && /^https:\/\/[^\s]+$/.test(t) ? t : '';
+}
+
+// Прокси: имя хоста или адрес без схемы и пути
+function cleanProxyHost(v) {
+	const t = typeof v === 'string' ? v.trim() : '';
+	return t.length <= 253 && /^[A-Za-z0-9.\-_:[\]]+$/.test(t) ? t : '';
+}
+
+function cleanProxyPort(v) {
+	const n = Number(typeof v === 'string' ? v.trim() : v);
+	return Number.isInteger(n) && n >= 1 && n <= 65535 ? String(n) : '';
+}
+
+// Внешние списки блокировки: только https-адреса, не больше 20, без повторов
+function cleanLists(v) {
+	const seen = new Set();
+	const out = [];
+	for (const line of String(typeof v === 'string' ? v : '').split('\n')) {
+		const t = line.trim();
+		if (!/^https:\/\/[^\s]+$/.test(t) || t.length > 500 || seen.has(t)) continue;
+		seen.add(t);
+		out.push(t);
+		if (out.length >= 20) break;
+	}
+	return out.join('\n');
 }
 
 function str(v, max) {
@@ -641,6 +694,12 @@ function sanitizeSettings(raw) {
 	out.hotkeys = cleanHotkeys(r.hotkeys, customIds);
 	out.startupUrl = str(r.startupUrl, 2048).trim();
 	out.customBlock = str(r.customBlock, 200000);
+	out.adblockSites = str(r.adblockSites, 20000);
+	out.customHide = str(r.customHide, 200000);
+	out.adblockLists = cleanLists(r.adblockLists);
+	out.dohUrl = cleanDohUrl(r.dohUrl);
+	out.proxyHost = cleanProxyHost(r.proxyHost);
+	out.proxyPort = cleanProxyPort(r.proxyPort);
 	out.searchKeywords = Array.isArray(r.searchKeywords) ? cleanKeywords(r.searchKeywords) : DEFAULT_KEYWORDS.map((k) => ({ ...k }));
 	out.cacheDir = typeof r.cacheDir === 'string' && r.cacheDir.length <= 1024 && path.isAbsolute(r.cacheDir) ? r.cacheDir : '';
 	out.bmBackupDir = typeof r.bmBackupDir === 'string' && r.bmBackupDir.length <= 1024 && path.isAbsolute(r.bmBackupDir) ? r.bmBackupDir : '';
@@ -1249,6 +1308,32 @@ function setSettings(patch) {
 	if (p.customBlock !== undefined) {
 		if (typeof p.customBlock !== 'string' || p.customBlock.length > 200000) throw new Error('Список слишком длинный');
 		next.customBlock = p.customBlock;
+	}
+	for (const key of ['adblockSites', 'customHide']) {
+		if (p[key] === undefined) continue;
+		if (typeof p[key] !== 'string' || p[key].length > 200000) throw new Error('Список слишком длинный');
+		next[key] = p[key];
+	}
+	if (p.adblockLists !== undefined) {
+		if (typeof p.adblockLists !== 'string') throw new Error('Некорректный список адресов');
+		const bad = p.adblockLists.split('\n').map((l) => l.trim()).find((l) => l && !/^https:\/\/[^\s]+$/.test(l));
+		if (bad) throw new Error('Адрес списка должен начинаться с https://: ' + bad.slice(0, 60));
+		next.adblockLists = cleanLists(p.adblockLists);
+	}
+	if (p.dohUrl !== undefined) {
+		const t = String(p.dohUrl).trim();
+		if (t && !cleanDohUrl(t)) throw new Error('Адрес сервера DNS: https://… без пробелов');
+		next.dohUrl = t;
+	}
+	if (p.proxyHost !== undefined) {
+		const t = String(p.proxyHost).trim();
+		if (t && !cleanProxyHost(t)) throw new Error('Адрес прокси: имя или IP без схемы и пути');
+		next.proxyHost = t;
+	}
+	if (p.proxyPort !== undefined) {
+		const t = String(p.proxyPort).trim();
+		if (t && !cleanProxyPort(t)) throw new Error('Порт прокси: число от 1 до 65535');
+		next.proxyPort = t;
 	}
 	if (p.searchKeywords !== undefined) {
 		if (!Array.isArray(p.searchKeywords)) throw new Error('Некорректные префиксы поиска');
