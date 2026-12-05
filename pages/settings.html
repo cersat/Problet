@@ -446,54 +446,6 @@
 				<label class="switch"><input type="checkbox" data-setting="warnInsecure"><span></span></label>
 			</div>
 			<div class="setting">
-				<div class="what">Сторонние куки<small>Куки, которые ставят и получают не тот сайт, что открыт, а встроенные в страницу сервисы (виджеты, реклама, счётчики). Блокируются заголовки Cookie и Set-Cookie таких запросов; куки, которые сторонний скрипт ставит из JavaScript, не затрагиваются</small></div>
-				<select data-setting="thirdCookies"><option value="allow">Разрешены</option><option value="incognito">Блокировать в инкогнито</option><option value="block">Блокировать всегда</option></select>
-			</div>
-			<div class="setting">
-				<div class="what">Предупреждать о фишинге<small>Адреса сверяются со списком фишинговых сайтов, который браузер раз в сутки скачивает с GitHub (Phishing.Database) и хранит у себя: проверяемые адреса никуда не отправляются</small></div>
-				<label class="switch"><input type="checkbox" data-setting="phishWarn"><span></span></label>
-			</div>
-			<div class="setting">
-				<div class="what">При выходе стирать куки<small>Ты выйдешь из всех аккаунтов на сайтах</small></div>
-				<label class="switch"><input type="checkbox" data-setting="clearExitCookies"><span></span></label>
-			</div>
-			<div class="setting">
-				<div class="what">При выходе стирать данные сайтов<small>Всё, что сайты хранят у тебя, кроме кук: localStorage, IndexedDB, офлайн-данные</small></div>
-				<label class="switch"><input type="checkbox" data-setting="clearExitSites"><span></span></label>
-			</div>
-			<div class="setting">
-				<div class="what">При выходе очищать кеш</div>
-				<label class="switch"><input type="checkbox" data-setting="clearExitCache"><span></span></label>
-			</div>
-			<div class="setting">
-				<div class="what">При выходе очищать историю посещений</div>
-				<label class="switch"><input type="checkbox" data-setting="clearExitHistory"><span></span></label>
-			</div>
-			<div class="setting">
-				<div class="what">Куки сайтов<small>Список всех кук обычных вкладок: посмотреть, удалить у одного сайта или все сразу</small></div>
-				<button id="open-cookies">Открыть менеджер куки</button>
-			</div>
-			<div class="setting">
-				<div class="what">Проверка паролей на утечки<small>Для проверки нужно открытое хранилище паролей. На сервис Have I Been Pwned уходят только первые 5 символов хеша каждого пароля: ни пароль, ни сайт, ни логин не передаются. Заодно показываются повторяющиеся и короткие пароли</small></div>
-				<button id="pw-check">Проверить пароли</button>
-			</div>
-			<div id="pw-check-result" class="hidden"></div>
-			<div class="setting">
-				<div class="what">Заблокировано рекламных запросов<small id="blocked-note"></small></div>
-				<b id="blocked-total" class="counter">0</b>
-			</div>
-			<div class="setting">
-				<div class="what">Скрывать метаданные системы<small>На всех сайтах вместо настоящих системы и железа сообщаются одинаковые у всех значения (Windows 10, x64, 4 ядра), память и видеокарта не сообщаются. Совсем пустые значения сайты не любят: Google, например, тогда показывает упрощённую версию. На открытых страницах вступит после перезагрузки</small></div>
-				<label class="switch"><input type="checkbox" data-setting="hideSystem"><span></span></label>
-			</div>
-		</section>
-
-		<section>
-			<h2>Разрешения сайтов</h2>
-			<div class="setting">
-				<div class="what">Значения по умолчанию<small>Что делать, когда сайт просит доступ: спрашивать, разрешать или блокировать. Для отдельного сайта можно запомнить своё решение: оно попадает в исключения ниже. Всё остальное, чего нет в списке (например, полный экран), разрешено, как раньше</small></div>
-			</div>
-			<div class="setting">
 				<div class="what">DNS через HTTPS<small>Имена сайтов запрашиваются по шифрованному каналу, провайдер их не видит. Если выбранный сервер недоступен, сайты не откроются: обычный DNS не используется. С прокси имена разрешает сам прокси</small></div>
 				<select data-setting="doh"><option value="off">Выключен</option><option value="cloudflare">Cloudflare</option><option value="google">Google</option><option value="quad9">Quad9</option><option value="custom">Свой сервер</option></select>
 			</div>
@@ -548,6 +500,54 @@
 			<div class="setting">
 				<div class="what">Свои списки блокировки<small>Свои домены и адреса, сайты без блокировщика, спрятанные элементы и внешние списки (EasyList и другие)</small></div>
 				<button id="open-blocklist">Открыть списки блокировки</button>
+			</div>
+			<div class="setting">
+				<div class="what">Сторонние куки<small>Куки, которые ставят и получают не тот сайт, что открыт, а встроенные в страницу сервисы (виджеты, реклама, счётчики). Блокируются заголовки Cookie и Set-Cookie таких запросов; куки, которые сторонний скрипт ставит из JavaScript, не затрагиваются</small></div>
+				<select data-setting="thirdCookies"><option value="allow">Разрешены</option><option value="incognito">Блокировать в инкогнито</option><option value="block">Блокировать всегда</option></select>
+			</div>
+			<div class="setting">
+				<div class="what">Предупреждать о фишинге<small>Адреса сверяются со списком фишинговых сайтов, который браузер раз в сутки скачивает с GitHub (Phishing.Database) и хранит у себя: проверяемые адреса никуда не отправляются</small></div>
+				<label class="switch"><input type="checkbox" data-setting="phishWarn"><span></span></label>
+			</div>
+			<div class="setting">
+				<div class="what">При выходе стирать куки<small>Ты выйдешь из всех аккаунтов на сайтах</small></div>
+				<label class="switch"><input type="checkbox" data-setting="clearExitCookies"><span></span></label>
+			</div>
+			<div class="setting">
+				<div class="what">При выходе стирать данные сайтов<small>Всё, что сайты хранят у тебя, кроме кук: localStorage, IndexedDB, офлайн-данные</small></div>
+				<label class="switch"><input type="checkbox" data-setting="clearExitSites"><span></span></label>
+			</div>
+			<div class="setting">
+				<div class="what">При выходе очищать кеш</div>
+				<label class="switch"><input type="checkbox" data-setting="clearExitCache"><span></span></label>
+			</div>
+			<div class="setting">
+				<div class="what">При выходе очищать историю посещений</div>
+				<label class="switch"><input type="checkbox" data-setting="clearExitHistory"><span></span></label>
+			</div>
+			<div class="setting">
+				<div class="what">Куки сайтов<small>Список всех кук обычных вкладок: посмотреть, удалить у одного сайта или все сразу</small></div>
+				<button id="open-cookies">Открыть менеджер куки</button>
+			</div>
+			<div class="setting">
+				<div class="what">Проверка паролей на утечки<small>Для проверки нужно открытое хранилище паролей. На сервис Have I Been Pwned уходят только первые 5 символов хеша каждого пароля: ни пароль, ни сайт, ни логин не передаются. Заодно показываются повторяющиеся и короткие пароли</small></div>
+				<button id="pw-check">Проверить пароли</button>
+			</div>
+			<div id="pw-check-result" class="hidden"></div>
+			<div class="setting">
+				<div class="what">Заблокировано рекламных запросов<small id="blocked-note"></small></div>
+				<b id="blocked-total" class="counter">0</b>
+			</div>
+			<div class="setting">
+				<div class="what">Скрывать метаданные системы<small>На всех сайтах вместо настоящих системы и железа сообщаются одинаковые у всех значения (Windows 10, x64, 4 ядра), память и видеокарта не сообщаются. Совсем пустые значения сайты не любят: Google, например, тогда показывает упрощённую версию. На открытых страницах вступит после перезагрузки</small></div>
+				<label class="switch"><input type="checkbox" data-setting="hideSystem"><span></span></label>
+			</div>
+		</section>
+
+		<section>
+			<h2>Разрешения сайтов</h2>
+			<div class="setting">
+				<div class="what">Значения по умолчанию<small>Что делать, когда сайт просит доступ: спрашивать, разрешать или блокировать. Для отдельного сайта можно запомнить своё решение: оно попадает в исключения ниже. Всё остальное, чего нет в списке (например, полный экран), разрешено, как раньше</small></div>
 			</div>
 			<div id="perm-defaults"></div>
 			<div class="setting">

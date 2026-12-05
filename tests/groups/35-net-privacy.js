@@ -63,6 +63,8 @@ module.exports = {
 		t.check('на странице настроек есть все новые переключатели', ctrls.length === 0, ctrls);
 		const inNet = await b.fe(`(() => { const h = [...d.querySelectorAll('section')].find((x) => x.querySelector('[data-setting="warnInsecure"]')).querySelector('h2').textContent; return h; })()`);
 		t.check('предупреждение о http перенесено в раздел «Интернет»', inNet === 'Интернет', inNet);
+		const where = await b.fe(`Object.fromEntries(['gpc', 'referrer', 'doh', 'proxyMode', 'thirdCookies', 'phishWarn', 'clearExitCookies'].map((k) => [k, d.querySelector('[data-setting="' + k + '"]').closest('section').querySelector('h2').textContent]).concat([['perm', d.getElementById('perm-defaults').closest('section').querySelector('h2').textContent]]))`);
+		t.check('переключатели лежат в своих разделах', where.gpc === 'Интернет' && where.referrer === 'Интернет' && where.doh === 'Интернет' && where.proxyMode === 'Интернет' && where.thirdCookies === 'Приватность и безопасность' && where.phishWarn === 'Приватность и безопасность' && where.clearExitCookies === 'Приватность и безопасность' && where.perm === 'Разрешения сайтов', where);
 		await b.go('problet://phishing/?u=' + encodeURIComponent('https://bad.example.com/x'), 800);
 		const host = await b.fe(`d.getElementById('host').textContent`);
 		t.check('страница фишинга показывает сайт', host === 'bad.example.com', host);
