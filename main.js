@@ -1422,7 +1422,11 @@ function wireTab(tab) {
 	// Включённый блокировщик прячет остатки рекламы на самой странице
 	wc.on('dom-ready', () => {
 		if (!/^(https?|file):/i.test(wc.getURL())) return;
-		if (settings().adblock && (settings().adblockYoutube || !adblock.isYoutubeHost(new URL(wc.getURL()).hostname))) wc.insertCSS(adblock.COSMETIC_CSS).catch(() => {});
+		if (settings().adblock && (settings().adblockYoutube || !adblock.isYoutubeHost(new URL(wc.getURL()).hostname))) {
+			wc.insertCSS(adblock.COSMETIC_CSS).catch(() => {});
+			const site = adblock.siteCss(new URL(wc.getURL()).hostname);
+			if (site) wc.insertCSS(site).catch(() => {});
+		}
 		if (settings().hideCookieBanners) wc.insertCSS(adblock.COOKIE_CSS).catch(() => {});
 	});
 	// Страницы расширений в Chrome Web Store: добавляем свою кнопку «Установить в Problet»

@@ -12,6 +12,7 @@ let blocked = 0;
 let domains = new Set();
 let trackers = new Set();
 let pathRules = []; // { host, part, tracker }
+let siteRules = []; // { hosts, selector } из blocklist-sites.txt
 let allowed = new Set(); // домены-исключения: их не блокируем, даже если они есть в списках
 
 function load(dir = __dirname) {
@@ -35,7 +36,15 @@ function load(dir = __dirname) {
 		const [host, part, kind] = line.trim().split('|');
 		if (host && part && !host.startsWith('#')) pathRules.push({ host: host.toLowerCase(), part, tracker: kind === 'tracker' });
 	}
-	return domains.size + trackers.size + pathRules.length;
+	siteRules = [];
+	for (const line of fs.readFileSync(path.join(dir, 'blocklist-sites.txt'), 'utf8').split('\n')) {
+		const i = line.indexOf('|');
+		if (i < 0 || line.trim().startsWith('#')) continue;
+		const hosts = line.slice(0, i).split(',').map((h) => h.trim().toLowerCase()).filter(Boolean);
+		const selector = line.slice(i + 1).trim();
+		if (hosts.length && selector) siteRules.push({ hosts, selector });
+	}
+	return domains.size + trackers.size + pathRules.length + siteRules.length;
 }
 
 function isAllowedHost(host) {
@@ -330,6 +339,13 @@ const COOKIE_CSS = [
 	'.cookie-consent', '#usercentrics-root', '#didomi-host', '.osano-cm-window', 'div[id^="sp_message_container"]',
 ].join(',\n') + ' { display: none !important; }';
 
+// Косметические правила конкретных сайтов: CSS для адреса страницы или пустая строка
+function siteCss(host) {
+	const h = String(host).toLowerCase().replace(/\.$/, '');
+	const list = siteRules.filter((r) => r.hosts.some((d) => h === d || h.endsWith('.' + d))).map((r) => r.selector);
+	return list.map((sel) => sel + ' { display: none !important; }').join('\n'); // по правилу на селектор: один непонятный не отменяет остальные
+}
+
 const blockedCount = () => blocked;
 
-module.exports = { setAddonRules, setGate, localRedirect, allowInsecure, httpsRedirect, httpsFallback, isCustomBlocked, insecureRedirect, observe, isYoutubeHost, COSMETIC_CSS, COOKIE_CSS, blockedResponse, start, load, isBlocked, isBlockedHost, blockedCount };
+module.exports = { setAddonRules, setGate, localRedirect, allowInsecure, httpsRedirect, httpsFallback, isCustomBlocked, insecureRedirect, observe, isYoutubeHost, COSMETIC_CSS, COOKIE_CSS, siteCss, blockedResponse, start, load, isBlocked, isBlockedHost, blockedCount };

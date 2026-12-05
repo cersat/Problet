@@ -14,6 +14,9 @@ module.exports = {
 		t.check('трекеры отделены от рекламы: домен-счётчик режется только переключателем трекеров', ab.isBlockedHost('005.free-counter.co.uk', onlyTrackers) && !ab.isBlockedHost('005.free-counter.co.uk', onlyAds) && ab.isBlockedHost('005.free-counter.co.uk'));
 		t.check('рекламный домен режется только переключателем рекламы', ab.isBlockedHost('0.0.0.0.hpyrdr.com', onlyAds) && !ab.isBlockedHost('0.0.0.0.hpyrdr.com', onlyTrackers));
 		t.check('пиксель Meta по пути — трекер, рекламные пути Google — реклама', ab.isBlocked(fb('https://www.facebook.com/tr/?id=1'), onlyTrackers) && !ab.isBlocked(fb('https://www.facebook.com/tr/?id=1'), onlyAds) && ab.isBlocked(fb('https://www.google.com/pagead/x.js'), onlyAds) && !ab.isBlocked(fb('https://www.google.com/pagead/x.js'), onlyTrackers));
+		// Косметические фильтры сайтов: правила подходят по домену и поддоменам, чужому домену ничего не достаётся
+		const fbCss = ab.siteCss('www.facebook.com');
+		t.check('правила сайта берутся по домену и его поддоменам', fbCss.includes('/ads/about') && ab.siteCss('facebook.com') === fbCss && ab.siteCss('x.com').includes('placementTracking') && ab.siteCss('notfacebook.com') === '' && ab.siteCss('127.0.0.1') === '', fbCss.slice(0, 80));
 		const b = await t.browser({ settings: { adblock: true, customBlock: '127.0.0.1/ads/', warnInsecure: true } });
 		const from = t.server.hits.length; // сайт общий для всех групп: считаем запросы только этой группы
 		await b.go(base + '/', 2000);
@@ -21,6 +24,16 @@ module.exports = {
 		let r = await pg.ev(`[String(window.adLoaded), String(window.okLoaded)]`);
 		t.check('своё правило блокирует скрипт «рекламы», остальное грузится', r[0] === 'undefined' && r[1] === '1', r);
 		t.check('сервер не получил запрос к заблокированному', !t.server.hits.slice(from).includes('/ads/banner.js'));
+		// Разметка похожа на ленту Facebook: рекламная запись прячется, обычная остаётся
+		const hide = await pg.ev(`(() => {
+			document.body.innerHTML = '<div role="feed"><div id="ad"><a href="/ads/about/?x=1">Sponsored</a></div><div id="post"><a href="/friend">Post</a></div></div><div data-pagelet="RightRail"><div id="rail"><a href="/ads/about/">ad</a></div></div>';
+			const st = document.createElement('style');
+			st.textContent = ${JSON.stringify(fbCss)};
+			document.head.append(st);
+			const shown = (id) => getComputedStyle(document.getElementById(id)).display !== 'none';
+			return [shown('ad'), shown('post'), shown('rail')];
+		})()`);
+		t.check('правила Facebook прячут рекламные записи и не трогают обычные', hide[0] === false && hide[1] === true && hide[2] === false, hide);
 		await b.go('problet://settings/', 1200);
 		const stats = await b.fe(`w.problet.adblockStats()`);
 		t.check('счётчик заблокированного вырос', stats.session >= 1 && stats.total >= 1, stats);

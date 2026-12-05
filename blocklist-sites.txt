@@ -1,0 +1,37 @@
+# Косметические фильтры: прячут рекламу на самой странице там, где её нельзя отрезать по адресу запроса (она приходит с того же домена, что и содержимое).
+# Строка: домены через запятую | селектор CSS. Правило действует на домен и все его поддомены; селектор прячется через display: none.
+# Работает с включённым переключателем рекламы; для YouTube ещё и с переключателем YouTube
+facebook.com | div[role="feed"] > div:has(a[href*="/ads/about"])
+facebook.com | div[data-pagelet^="FeedUnit"]:has(a[href*="/ads/about"])
+facebook.com | div[data-pagelet="RightRail"] div:has(> a[href*="/ads/about"])
+facebook.com | div[data-pagelet*="Ads"]
+facebook.com | div[data-pagelet="MarketplaceSponsored"]
+instagram.com | article:has(a[href*="/ads/about"])
+twitter.com,x.com | div[data-testid="placementTracking"]
+twitter.com,x.com | div[data-testid="cellInnerDiv"]:has(div[data-testid="placementTracking"])
+reddit.com | shreddit-ad-post
+reddit.com | .promotedlink
+reddit.com | div[data-testid="ad-post"]
+youtube.com | ytd-ad-slot-renderer
+youtube.com | ytd-in-feed-ad-layout-renderer
+youtube.com | ytd-display-ad-renderer
+youtube.com | ytd-promoted-sparkles-web-renderer
+youtube.com | ytd-banner-promo-renderer
+youtube.com | ytd-companion-slot-renderer
+youtube.com | #masthead-ad
+youtube.com | #player-ads
+youtube.com | .ytp-ad-module
+vk.com | #ads_left
+vk.com | .ads_ad_box
+vk.com | ._ads_block_data_w
+vk.com | .feed_row:has(.wall_marked_as_ads)
+yandex.ru,yandex.com,yandex.by,yandex.kz,ya.ru | .serp-adv
+yandex.ru,yandex.com,yandex.by,yandex.kz,ya.ru | .serp-adv__item
+bing.com | li.b_ad
+bing.com | .b_adBottom
+duckduckgo.com | .result--ad
+duckduckgo.com | #ads
+linkedin.com | .ad-banner-container
+linkedin.com | div[data-ad-banner]
+amazon.com,amazon.de,amazon.co.uk,amazon.fr,amazon.it,amazon.es,amazon.co.jp,amazon.in,amazon.ca | div[data-component-type="sp-sponsored-result"]
+amazon.com,amazon.de,amazon.co.uk,amazon.fr,amazon.it,amazon.es,amazon.co.jp,amazon.in,amazon.ca | #sp_detail
