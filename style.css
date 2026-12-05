@@ -716,7 +716,8 @@ body[data-tabs="left"] .tabbar .winctl, body[data-tabs="right"] .tabbar .winctl 
 body[data-tabs="left"] .tabbar .winctl button, body[data-tabs="right"] .tabbar .winctl button { flex: 1 1 0; width: auto; height: 34px; align-self: auto; }
 .sidebar .spacer { align-self: stretch; }
 .sidebar > .clock { height: auto; padding: 4px 0; font-size: 11px; line-height: 1.2; width: 100%; text-align: center; }
-.sidebar > .clock:is(#date, [data-inst^="date"]) { white-space: normal; overflow-wrap: anywhere; }
+.sidebar > .clock { white-space: normal; overflow-wrap: break-word; }
+.sidebar > .clock:is(#date, [data-inst^="date"]) { overflow-wrap: anywhere; }
 
 /* ---------- Вид кнопок окна: размер (--ws) и стили problet, circles ---------- */
 

@@ -2,6 +2,7 @@
 //   node tests/run.js              — все группы
 //   node tests/run.js 05 parental  — только группы, в имени которых есть «05» или «parental»
 //   node tests/run.js --list       — список групп
+//   node tests/run.js --yes        — не спрашивать подтверждения, если на машине уже есть профиль Problet
 // Группа — файл tests/groups/NN-имя.js: module.exports = { title, gui (нужно окно), run: async (t) => {...} }.
 // В t: check(имя, условие, подробности), skip(причина), sleep, env (свои XDG-папки), dir (временная папка группы),
 // server (локальный сайт), browser(opts) — запуск Problet. Код выхода 0 — всё прошло
@@ -23,6 +24,28 @@ async function main() {
 	}
 	const filters = args.filter((a) => !a.startsWith('--'));
 	if (filters.length) files = files.filter((f) => filters.some((x) => f.includes(x)));
+
+	// Пользовательский профиль уже есть: тесты работают в своих временных папках, но запуск на машине с настоящими данными подтверждается
+	const profile = env.userProfile();
+	if (profile && !args.includes('--yes') && process.env.PROBLET_TESTS_YES !== '1') {
+		console.log('На этой машине уже есть профиль Problet: ' + profile);
+		console.log('Тесты запускают браузер, меняют настройки, ставят и удаляют расширения. Они работают в отдельных временных папках, но на машине с настоящими данными лучше их не гонять.');
+		if (!process.stdin.isTTY) {
+			console.log('Запуск отменён: чтобы продолжить без вопроса, добавь --yes.');
+			return 2;
+		}
+		const answer = await new Promise((resolve) => {
+			const rl = require('readline').createInterface({ input: process.stdin, output: process.stdout });
+			rl.question('Введи yes, чтобы продолжить: ', (a) => {
+				rl.close();
+				resolve(a.trim().toLowerCase());
+			});
+		});
+		if (answer !== 'yes') {
+			console.log('Запуск отменён.');
+			return 2;
+		}
+	}
 
 	const site = await server.start();
 	const summary = [];

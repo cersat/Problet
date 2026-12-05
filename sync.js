@@ -24,7 +24,7 @@ let acc = null; // { nick, token, deviceId, encKey: Buffer, kinds: { вид: { r
 let busy = null;
 let timer = null;
 let soonTimer = null;
-const info = { last: 0, error: '', passwords: '', remoteTabs: [], pending: null, twoFactor: false, approvals: [] };
+const info = { last: 0, error: '', passwords: '', remoteTabs: [], pending: null, twoFactor: false, admin: false, approvals: [] };
 let approvalTimer = null;
 let onApprovals = () => {}; // main.js: показать окно подтверждения, когда появляется новый вход
 
@@ -156,12 +156,13 @@ async function enter(kind, nick, password) {
 		waitApproval(info.pending);
 		return status();
 	}
-	finishLogin(r.nick || nick, r.token, deviceId, encKey);
+	finishLogin(r.nick || nick, r.token, deviceId, encKey, r.admin === true);
 	return status();
 }
 
-function finishLogin(nick, token, deviceId, encKey) {
+function finishLogin(nick, token, deviceId, encKey, admin) {
 	acc = { nick, token, deviceId, encKey, kinds: {} };
+	info.admin = admin === true;
 	info.pending = null;
 	persist();
 	info.error = '';
@@ -177,7 +178,7 @@ async function waitApproval(p) {
 			await new Promise((resolve) => setTimeout(resolve, WAIT_STEP));
 			if (info.pending !== p) return;
 			const s = await request('POST', '/api/account/login-status', { nick: p.nick, request: p.request });
-			if (s.status === 'approved' && s.token) return finishLogin(s.nick || p.nick, s.token, p.deviceId, p.encKey);
+			if (s.status === 'approved' && s.token) return finishLogin(s.nick || p.nick, s.token, p.deviceId, p.encKey, s.admin === true);
 			if (s.status === 'denied') throw new Error('Вход отклонён на другом устройстве');
 			if (s.status === 'expired') break;
 		}
@@ -219,6 +220,7 @@ async function logout() {
 	info.last = 0;
 	info.remoteTabs = [];
 	info.twoFactor = false;
+	info.admin = false;
 	info.approvals = [];
 	stopApprovals();
 	return status();
@@ -321,6 +323,7 @@ async function push(kind, data, baseRev) {
 async function syncSnapshot(kind) {
 	const st = acc.kinds[kind] || (acc.kinds[kind] = {});
 	const remote = await request('GET', '/api/sync/' + kind, null, acc.token);
+	if (typeof remote.admin === 'boolean') info.admin = remote.admin; // сервер сообщает, что аккаунт админский, при каждой синхронизации
 	const remoteData = remote.rev ? decrypt(remote.data) : null;
 	const changed = st.hash !== undefined && hashOf(local[kind]()) !== st.hash;
 	if (changed && !st.at) st.at = Date.now();
@@ -448,8 +451,15 @@ function soon(ms = 5000) {
 	soonTimer.unref();
 }
 
+// Предложить аддон: сервер создаёт pull request в репозитории аддонов
+async function suggestAddon(body) {
+	if (!acc) throw new Error('Чтобы предложить аддон, войди в аккаунт Problet (раздел «Синхронизация»)');
+	const r = await request('POST', '/api/support/addon', body, acc.token);
+	return { number: Number(r.number) || 0, url: /^https:\/\/github\.com\//.test(r.url || '') ? r.url : '' };
+}
+
 function status() {
-	return { logged: !!acc, nick: acc ? acc.nick : '', last: info.last, error: info.error, busy: !!busy, passwords: info.passwords, twoFactor: !!acc && info.twoFactor, approvals: acc ? info.approvals : [], pending: info.pending ? { nick: info.pending.nick, code: info.pending.code, expires: info.pending.expires } : null };
+	return { logged: !!acc, nick: acc ? acc.nick : '', last: info.last, error: info.error, busy: !!busy, passwords: info.passwords, twoFactor: !!acc && info.twoFactor, admin: !!acc && info.admin === true, approvals: acc ? info.approvals : [], pending: info.pending ? { nick: info.pending.nick, code: info.pending.code, expires: info.pending.expires } : null };
 }
 
 // d: { store, vault, spaces: { get, apply }, tabs: { get }, settings: () => настройки, off: () => безопасный режим }
@@ -466,4 +476,4 @@ function init(d) {
 	soon(15000);
 }
 
-module.exports = { cancelLogin, setTwoFactor, approve, siteUrl: url, exportAccount, writeImportedAccount, init, status, register, login, logout, run, soon, derive, hashOf, devices, removeDevice, touchTabs, remoteTabs };
+module.exports = { suggestAddon, cancelLogin, setTwoFactor, approve, siteUrl: url, exportAccount, writeImportedAccount, init, status, register, login, logout, run, soon, derive, hashOf, devices, removeDevice, touchTabs, remoteTabs };

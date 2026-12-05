@@ -48,6 +48,36 @@ function entryOf(full, name) {
 	return { name: n, dir: st.isDirectory(), size: st.isDirectory() ? 0 : st.size, mtime: st.mtimeMs, hidden: n.startsWith('.') || (process.platform === 'win32' && /^(desktop\.ini|thumbs\.db|\$recycle\.bin|system volume information)$/i.test(n)), path: full, url: pathToFileURL(full).href };
 }
 
+// ---------- Корзина системы ----------
+// Linux (спецификация FreeDesktop): файлы в Trash/files, а рядом в Trash/info — записи .trashinfo с прежним путём и временем удаления.
+// macOS: ~/.Trash без записей, вернуть на место оттуда нельзя. Windows: корзину показывает только оболочка системы
+const trashDir = () => {
+	if (process.platform === 'linux') return path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'Trash', 'files');
+	if (process.platform === 'darwin') return path.join(os.homedir(), '.Trash');
+	return '';
+};
+const isTrash = (dir) => !!trashDir() && path.resolve(dir) === trashDir();
+const inTrash = (p) => !!trashDir() && path.dirname(path.resolve(p)) === trashDir();
+const infoFile = (p) => path.join(path.dirname(trashDir()), 'info', path.basename(p) + '.trashinfo');
+// Запись .trashinfo: { orig: прежний путь, at: время удаления } или null
+function trashInfo(p) {
+	if (process.platform !== 'linux') return null;
+	try {
+		const text = fs.readFileSync(infoFile(p), 'utf8');
+		const orig = /^Path=(.*)$/m.exec(text);
+		const at = /^DeletionDate=(.*)$/m.exec(text);
+		if (!orig) return null;
+		let from = orig[1].trim();
+		try {
+			from = decodeURIComponent(from);
+		} catch (e) { /* путь записан без кодирования */ }
+		if (!path.isAbsolute(from)) from = path.join(path.dirname(path.dirname(trashDir())), from); // относительный путь считается от папки, где лежит корзина
+		return { orig: from, at: at ? Date.parse(at[1].trim()) : 0 };
+	} catch (e) {
+		return null;
+	}
+}
+
 function list(dir) {
 	const onWin = process.platform === 'win32';
 	if (onWin && dir === DRIVES) return { path: 'Этот компьютер', virtual: true, parent: '', root: '', home: os.homedir(), truncated: false, entries: driveList() };
@@ -66,7 +96,17 @@ function list(dir) {
 		const e = entryOf(path.join(dir, name), name);
 		if (e) entries.push(e);
 	}
-	return { path: dir, parent, root, home: os.homedir(), truncated: names.length > LIMIT, entries, writable: canWrite(dir) };
+	const trash = isTrash(dir);
+	if (trash) {
+		for (const e of entries) {
+			const info = trashInfo(path.join(dir, e.name));
+			if (info) {
+				e.orig = info.orig;
+				if (info.at) e.mtime = info.at; // в корзине важнее, когда файл удалили
+			}
+		}
+	}
+	return { path: dir, parent, root, home: os.homedir(), truncated: names.length > LIMIT, entries, writable: canWrite(dir), trash, canRestore: trash && process.platform === 'linux' };
 }
 
 function canWrite(dir) {
@@ -110,7 +150,7 @@ function places() {
 		}
 	}
 	const net = process.platform === 'linux' ? gvfsMounts() : [];
-	return { places: out, drives, pins: pins().filter((p) => isDir(p.path)), bookmarks: process.platform === 'linux' ? gtkBookmarks(net) : [], network: net, trash: process.platform !== 'darwin' };
+	return { places: out, drives, pins: pins().filter((p) => isDir(p.path)), bookmarks: process.platform === 'linux' ? gtkBookmarks(net) : [], network: net, trash: process.platform === 'win32' ? { system: true } : process.platform === 'linux' || process.platform === 'darwin' ? { path: trashDir() } : null };
 }
 
 // Сетевые папки на Linux: файловый менеджер системы (GVFS) подключает их как папки в /run/user/<id>/gvfs
@@ -211,8 +251,8 @@ const inside = (child, parent) => {
 	return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 };
 
-function move(src, dir) {
-	const dest = path.join(dir, freeName(dir, path.basename(src)));
+function move(src, dir, name) {
+	const dest = path.join(dir, name || freeName(dir, path.basename(src))); // name — точное имя: оно уже проверено свободным
 	if (inside(dir, src)) throw new Error('Нельзя переместить папку в саму себя');
 	try {
 		fs.renameSync(src, dest);
@@ -277,7 +317,9 @@ async function op(kind, args) {
 		case 'delete':
 			for (const p of paths) {
 				try {
+					const wasTrash = inTrash(p);
 					fs.rmSync(p, { recursive: true, force: false });
+					if (wasTrash && process.platform === 'linux') fs.rmSync(infoFile(p), { force: true });
 				} catch (e) {
 					errors.push(path.basename(p) + ': ' + errText(e));
 				}
@@ -305,6 +347,37 @@ async function op(kind, args) {
 				const err = await shell.openPath(p);
 				if (err) errors.push(path.basename(p) + ': ' + err);
 			}
+			break;
+		case 'restore': // из корзины на прежнее место
+			for (const p of paths) {
+				try {
+					const info = inTrash(p) && trashInfo(p);
+					if (!info) throw new Error('неизвестно, откуда файл удалён');
+					if (fs.existsSync(info.orig)) throw new Error('на прежнем месте уже есть файл с таким именем');
+					fs.mkdirSync(path.dirname(info.orig), { recursive: true });
+					move(p, path.dirname(info.orig), path.basename(info.orig));
+					fs.rmSync(infoFile(p), { force: true });
+					select.push(info.orig);
+				} catch (e) {
+					errors.push(path.basename(p) + ': ' + errText(e));
+				}
+			}
+			break;
+		case 'empty-trash': {
+			const t = trashDir();
+			if (!t) throw new Error('Корзина недоступна');
+			for (const name of fs.existsSync(t) ? fs.readdirSync(t) : []) {
+				try {
+					fs.rmSync(path.join(t, name), { recursive: true, force: true });
+				} catch (e) {
+					errors.push(name + ': ' + errText(e));
+				}
+			}
+			if (process.platform === 'linux') fs.rmSync(path.join(path.dirname(t), 'info'), { recursive: true, force: true });
+			break;
+		}
+		case 'trash-system': // корзина Windows открывается окном проводника системы
+			await shell.openPath('shell:RecycleBinFolder');
 			break;
 		case 'copy-path':
 			clipboard.writeText(paths.join('\n'));

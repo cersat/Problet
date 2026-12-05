@@ -109,12 +109,15 @@ module.exports = {
 		const plat = await pgs.ev('navigator.platform');
 		const got = JSON.parse(await pgs.ev('document.title'));
 		t.check('problet с настоящей системой есть уже у первого скрипта страницы, при маскировке и скрытии системы', got.p && got.p.isProblet === true && got.p.os === want && got.p.arch === process.arch && plat === 'Win32' && got.i === false, { got, plat });
+		t.check('свой сайт получает акцентный цвет даже при скрытии системы', /^#[0-9a-f]{6}$/i.test(got.p.mainColor || ''), got.p);
 		await bs.quit();
 
 		// Страница в полноэкранном режиме: из него выходят по Esc и F11
 		const bf = await t.browser();
 		await bf.go(base + '/a', 1500);
 		const pf = await bf.page((u) => u === base + '/a');
+		const mc = JSON.parse(await pf.ev(`JSON.stringify({ js: window.problet && window.problet.mainColor, css: getComputedStyle(document.documentElement).getPropertyValue('--problet-main-color').trim() })`));
+		t.check('сайты получают акцентный цвет браузера: problet.mainColor и --problet-main-color', /^#[0-9a-f]{6}$/i.test(mc.js || '') && mc.css === mc.js, mc);
 		const full = async () => {
 			await pf.send('Runtime.evaluate', { expression: 'document.documentElement.requestFullscreen()', userGesture: true, awaitPromise: true });
 			await t.sleep(900);

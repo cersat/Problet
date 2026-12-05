@@ -7,6 +7,8 @@ function start() {
 	const calls = [];
 	const pending = new Map(); // запрос -> { nick, name, os, code, state, auth }
 	const issues = [];
+	const addons = []; // предложенные аддоны
+	const admins = new Set(); // ники админских аккаунтов в нижнем регистре
 	const server = http.createServer((req, res) => {
 		const chunks = [];
 		req.on('data', (c) => chunks.push(c));
@@ -29,6 +31,12 @@ function start() {
 				a.tokens.set(token, { name: body.device || '', deviceId: body.deviceId || '', os: body.os || '', site: body.site === true, last: Date.now() });
 				accounts.set(body.nick.toLowerCase(), a);
 				return send(201, { token, nick: a.nick });
+			}
+			if (url.pathname === '/api/support/addon') {
+				const who = accounts.get(String(req.headers['x-nick'] || '').toLowerCase());
+				if (!who || !who.tokens.has(String(req.headers.authorization || '').replace(/^Bearer /, ''))) return send(401, { error: 'Нужно войти' });
+				addons.push(body);
+				return send(201, { number: 40 + addons.length, url: 'https://github.com/cersat/ProbletAddons/pull/' + (40 + addons.length) });
 			}
 			if (url.pathname === '/api/support') {
 				if (!body.title || String(body.title).length < 5) return send(400, { error: 'Заголовок: не короче 5 символов' });
@@ -57,7 +65,7 @@ function start() {
 				}
 				const token = 'tok' + 'y'.repeat(20) + a.tokens.size;
 				a.tokens.set(token, { name: body.device || '', deviceId: body.deviceId || '', os: body.os || '', site: body.site === true, last: Date.now() });
-				return send(200, { token, nick: a.nick });
+				return send(200, { token, nick: a.nick, admin: admins.has(a.nick.toLowerCase()) });
 			}
 			const a = accounts.get(String(req.headers['x-nick'] || '').toLowerCase());
 			const token = String(req.headers.authorization || '').replace(/^Bearer /, '');
@@ -97,7 +105,7 @@ function start() {
 			if (!s) return send(404, { error: 'Нет такого адреса' });
 			const key = a.nick.toLowerCase() + '/' + s[1];
 			const cur = store.get(key) || { rev: 0 };
-			if (req.method === 'GET') return send(200, cur);
+			if (req.method === 'GET') return send(200, { ...cur, admin: admins.has(a.nick.toLowerCase()) });
 			if (cur.rev !== body.baseRev) return send(409, { error: 'Данные уже изменились на другом устройстве', rev: cur.rev });
 			const next = { rev: cur.rev + 1, time: Date.now(), data: body.data };
 			store.set(key, next);
@@ -108,6 +116,8 @@ function start() {
 		url: 'http://127.0.0.1:' + server.address().port + '/',
 		calls,
 		issues,
+		addons,
+		admins,
 		pending,
 		stored: (nick, kind) => store.get(nick.toLowerCase() + '/' + kind),
 		close: () => server.close(),

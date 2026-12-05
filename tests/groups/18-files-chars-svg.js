@@ -28,6 +28,29 @@ module.exports = {
 		const list = await b.fe(`w.problet.filesList(${JSON.stringify(dir)})`);
 		t.check('у записей есть путь и адрес file://', list.entries.length === 3 && list.entries.every((e) => e.path && e.url.startsWith('file:///')), list.entries.map((e) => e.name));
 
+		// Корзина системы (Linux): список с прежними путями, возврат, удаление насовсем с записью, очистка
+		if (process.platform === 'linux') {
+			const trash = path.join(t.env.XDG_DATA_HOME || path.join(home, '.local', 'share'), 'Trash');
+			fs.mkdirSync(path.join(trash, 'files'), { recursive: true });
+			fs.mkdirSync(path.join(trash, 'info'), { recursive: true });
+			const back = path.join(t.dir, 'возврат');
+			fs.mkdirSync(back, { recursive: true });
+			for (const n of ['a.txt', 'b.txt', 'c.txt']) {
+				fs.writeFileSync(path.join(trash, 'files', n), n);
+				fs.writeFileSync(path.join(trash, 'info', n + '.trashinfo'), '[Trash Info]\nPath=' + encodeURI(path.join(back, n)) + '\nDeletionDate=2026-12-01T10:00:00\n');
+			}
+			const tl = await b.fe(`w.problet.filesList(${JSON.stringify(path.join(trash, 'files'))})`);
+			t.check('корзина: список помечен и у записей есть прежний путь', tl.trash === true && tl.canRestore === true && tl.entries.length === 3 && tl.entries.every((e) => e.orig && e.orig.startsWith(back)), tl);
+			const pl2 = await b.fe(`w.problet.filesPlaces()`);
+			t.check('корзина есть в боковой панели', pl2.trash && pl2.trash.path === path.join(trash, 'files'), pl2.trash);
+			await b.fe(`w.problet.filesOp('restore', { paths: [${JSON.stringify(path.join(trash, 'files', 'a.txt'))}] })`);
+			t.check('«Вернуть на место» кладёт файл обратно и убирает запись', fs.readFileSync(path.join(back, 'a.txt'), 'utf8') === 'a.txt' && !fs.existsSync(path.join(trash, 'files', 'a.txt')) && !fs.existsSync(path.join(trash, 'info', 'a.txt.trashinfo')));
+			await b.fe(`w.problet.filesOp('delete', { paths: [${JSON.stringify(path.join(trash, 'files', 'b.txt'))}] })`);
+			t.check('удаление из корзины убирает и запись', !fs.existsSync(path.join(trash, 'files', 'b.txt')) && !fs.existsSync(path.join(trash, 'info', 'b.txt.trashinfo')));
+			await b.fe(`w.problet.filesOp('empty-trash', {})`);
+			t.check('очистка корзины', fs.readdirSync(path.join(trash, 'files')).length === 0 && !fs.existsSync(path.join(trash, 'info', 'c.txt.trashinfo')));
+		}
+
 		await b.go(path.join(dir, 'рисунок.svg'), 1500);
 		s = await b.st();
 		t.check('svg открывается в редакторе', /svgedit/.test(s.addr) || /svgedit/.test(s.src || ''), s);
@@ -114,5 +137,14 @@ module.exports = {
 		} else t.check('окошко таблицы открылось с настройкой', false);
 		await b.fe(`w.problet.setSettings({ btnOptions: { chars: { keep: false } } })`);
 		t.check('без ошибок в консоли', b.errors.length === 0, b.errors.slice(0, 5));
+		await b.quit();
+		if (process.platform === 'linux') {
+			// trash:/// от других программ открывается проводником в папке корзины
+			const bt = await t.browser({ keep: true, args: ['trash:///'] });
+			await t.sleep(1500);
+			const stT = await bt.st();
+			t.check('trash:/// открывает корзину в проводнике', !!stT.src && stT.src.includes('/files/') && decodeURIComponent(stT.src).includes('/Trash/files'), stT);
+			await bt.quit();
+		}
 	},
 };

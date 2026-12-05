@@ -172,14 +172,32 @@ ed.addEventListener('input', () => {
 	dirty = true;
 	state('Не сохранено');
 	clearTimeout(timer);
-	if (!file) timer = setTimeout(save, 600); // свой лист сохраняется сам
+	if (autoSave) timer = setTimeout(save, 600);
+});
+// Автосохранение у каждого блокнота своё: у собственного листа по умолчанию включено, у файлов — выключено
+const AUTO_KEY = 'np-auto:' + (file || '');
+let autoSave = (() => {
+	try {
+		const v = localStorage.getItem(AUTO_KEY);
+		return v === null ? !file : v === '1';
+	} catch (e) {
+		return !file;
+	}
+})();
+$('auto').checked = autoSave;
+$('auto').addEventListener('change', () => {
+	autoSave = $('auto').checked;
+	try {
+		localStorage.setItem(AUTO_KEY, autoSave ? '1' : '0');
+	} catch (e) { /* без хранилища выбор живёт до закрытия вкладки */ }
+	if (autoSave && dirty) save();
 });
 addEventListener('keydown', (ev) => {
-	if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 's') {
+	if ((ev.ctrlKey || ev.metaKey) && ev.code === 'KeyS') {
 		ev.preventDefault();
 		save();
 	}
-	if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'o') {
+	if ((ev.ctrlKey || ev.metaKey) && ev.code === 'KeyO') {
 		ev.preventDefault();
 		openFile();
 	}
@@ -191,8 +209,10 @@ ed.addEventListener('keydown', (ev) => {
 		document.execCommand('insertText', false, '\t');
 	}
 });
-addEventListener('beforeunload', () => {
-	if (dirty) problet.notepadWrite(file, getText());
+addEventListener('beforeunload', (ev) => {
+	if (!dirty) return;
+	if (autoSave) problet.notepadWrite(file, getText());
+	else ev.preventDefault(); // без автосохранения браузер спросит, закрывать ли с несохранёнными изменениями
 });
 
 // Кнопки разметки: в листе pmd оформляют текст, в md вставляют знаки разметки, в остальных файлах их нет
@@ -207,17 +227,29 @@ const pickImage = async (md) => {
 		state(String((e && e.message) || e).replace(/^Error invoking remote method '[^']*': (Error: )?/, ''), true);
 	}
 };
+// Блок под курсором: включённый заголовок, код или цитата снимается тем же нажатием (блок становится абзацем)
+const blockIs = (tag) => {
+	const sel = getSelection();
+	let n = sel.rangeCount ? sel.getRangeAt(0).startContainer : null;
+	while (n && n !== ed) {
+		if (n.nodeType === 1 && n.tagName.toLowerCase() === tag) return true;
+		n = n.parentNode;
+	}
+	return false;
+};
+const block = (tag) => () => document.execCommand('formatBlock', false, blockIs(tag) ? 'div' : tag);
+// [название, подсказка, действие, включён ли тег под курсором]
 const RICH = [
-	['Жирный', 'Жирный текст', () => document.execCommand('bold')],
-	['Курсив', 'Курсивный текст', () => document.execCommand('italic')],
-	['Подчёркнутый', 'Подчёркнутый текст', () => document.execCommand('underline')],
-	['Заголовок 1', 'Крупный заголовок', () => document.execCommand('formatBlock', false, 'h1')],
-	['Заголовок 2', 'Заголовок', () => document.execCommand('formatBlock', false, 'h2')],
-	['Заголовок 3', 'Малый заголовок', () => document.execCommand('formatBlock', false, 'h3')],
-	['Список', 'Маркированный список', () => document.execCommand('insertUnorderedList')],
-	['Нумерация', 'Нумерованный список', () => document.execCommand('insertOrderedList')],
-	['Код', 'Блок кода', () => document.execCommand('formatBlock', false, 'pre')],
-	['Цитата', 'Цитата', () => document.execCommand('formatBlock', false, 'blockquote')],
+	['Жирный', 'Жирный текст', () => document.execCommand('bold'), () => document.queryCommandState('bold')],
+	['Курсив', 'Курсивный текст', () => document.execCommand('italic'), () => document.queryCommandState('italic')],
+	['Подчёркнутый', 'Подчёркнутый текст', () => document.execCommand('underline'), () => document.queryCommandState('underline')],
+	['Заголовок 1', 'Крупный заголовок', block('h1'), () => blockIs('h1')],
+	['Заголовок 2', 'Заголовок', block('h2'), () => blockIs('h2')],
+	['Заголовок 3', 'Малый заголовок', block('h3'), () => blockIs('h3')],
+	['Список', 'Маркированный список', () => document.execCommand('insertUnorderedList'), () => document.queryCommandState('insertUnorderedList')],
+	['Нумерация', 'Нумерованный список', () => document.execCommand('insertOrderedList'), () => document.queryCommandState('insertOrderedList')],
+	['Код', 'Блок кода', block('pre'), () => blockIs('pre')],
+	['Цитата', 'Цитата', block('blockquote'), () => blockIs('blockquote')],
 	['Картинка', 'Вставить картинку: откроется выбор файла', () => pickImage(false)],
 ];
 const wrap = (a, b = a) => () => {
@@ -238,7 +270,8 @@ const MD = [
 function buildMarks() {
 	const list = kind === 'pmd' ? RICH : kind === 'md' ? MD : [];
 	$('marks').textContent = '';
-	for (const [txt, title, run] of list) {
+	marked = [];
+	for (const [txt, title, run, active] of list) {
 		const b = document.createElement('button');
 		b.textContent = txt;
 		b.title = title;
@@ -247,10 +280,35 @@ function buildMarks() {
 			ed.focus();
 			run();
 			ed.dispatchEvent(new Event('input'));
+			showMarks();
 		});
+		if (active) marked.push([b, active]);
 		$('marks').append(b);
 	}
 }
+// Включённые теги светятся в панели, пока курсор стоит в оформленном тексте
+let marked = [];
+function showMarks() {
+	for (const [b, active] of marked) b.classList.toggle('on', document.activeElement === ed && active());
+}
+document.addEventListener('selectionchange', showMarks);
+
+// Курсор помнится, чтобы после потери фокуса (например, окном браузера) печать продолжалась с того же места
+let lastRange = null;
+document.addEventListener('selectionchange', () => {
+	const sel = getSelection();
+	if (sel.rangeCount && ed.contains(sel.anchorNode)) lastRange = sel.getRangeAt(0).cloneRange();
+});
+ed.addEventListener('focusout', () => setTimeout(() => {
+	if (document.hasFocus() && !ed.classList.contains('hidden') && (!document.activeElement || document.activeElement === document.body)) {
+		ed.focus();
+		if (lastRange) {
+			const sel = getSelection();
+			sel.removeAllRanges();
+			sel.addRange(lastRange);
+		}
+	}
+}, 0));
 
 (async () => {
 	kind = kindOf(file);

@@ -57,7 +57,7 @@
 			</div>
 			<div id="sync-in" class="hidden">
 				<div class="setting">
-					<div class="what">Аккаунт: <b id="sync-name"></b><small id="sync-state"></small><small id="sync-pw"></small></div>
+					<div class="what">Аккаунт: <b id="sync-name"></b><span class="badge hidden" id="sync-admin">Администратор</span><small id="sync-state"></small><small id="sync-pw"></small></div>
 					<span class="inline-form"><button id="sync-now">Синхронизировать сейчас</button><button id="sync-logout">Выйти из аккаунта</button></span>
 				</div>
 				<div class="setting">
@@ -197,7 +197,7 @@
 				<input id="startup-url" type="text" spellcheck="false" placeholder="https://example.com">
 			</div>
 			<div class="setting">
-				<div class="what">При переполнении панели</div>
+				<div class="what">При переполнении панели<small id="overflow-note" class="hidden">Вкладки стоят сбоку: на вертикальные вкладки этот переключатель не действует</small></div>
 				<select data-setting="tabOverflow"><option value="shrink">Сжимать вкладки</option><option value="scroll">Делать панель прокручиваемой</option></select>
 			</div>
 			<div class="setting">
@@ -332,6 +332,14 @@
 			<div class="setting">
 				<div class="what">Пространства</div>
 				<button id="manage-spaces">Управлять пространствами</button>
+			</div>
+			<div class="setting">
+				<div class="what">Пространство для проводников<small>Проводники открываются в нём, а не в текущем пространстве. Можно выбрать то же, что для терминалов</small></div>
+				<select id="space-files"></select>
+			</div>
+			<div class="setting">
+				<div class="what">Пространство для терминалов<small>Терминалы открываются в нём, а не в текущем пространстве</small></div>
+				<select id="space-terminal"></select>
 			</div>
 			<div class="setting">
 				<div class="what">Пространство инкогнито и локальное пространство<small>У каждого пространства, кроме основного, есть два переключателя. «Инкогнито»: новые вкладки в нём открываются как инкогнито. «Локальное»: пространство и его вкладки не синхронизируются с аккаунтом</small></div>
@@ -697,7 +705,7 @@
 			</div>
 			<form id="support-form" class="support-form">
 				<label>Что отправляешь
-					<select id="sp-kind"><option value="bug">Сообщение об ошибке</option><option value="idea">Идею или предложение</option></select>
+					<select id="sp-kind"><option value="bug">Сообщение об ошибке</option><option value="idea">Идею или предложение</option><option value="addon">Свой аддон</option></select>
 				</label>
 				<label>Заголовок
 					<input id="sp-title" type="text" maxlength="100" autocomplete="off" spellcheck="true" placeholder="Коротко: в чём дело">
@@ -727,7 +735,15 @@
 						<textarea id="sp-others" rows="3" maxlength="2000" placeholder="Если есть пример в Chrome, Firefox или другом браузере"></textarea>
 					</label>
 				</div>
-				<label class="check"><input id="sp-attach" type="checkbox" checked> Приложить версию Problet, поток обновлений и систему</label>
+				<div data-sp="addon" class="support-fields hidden">
+					<label>Ссылка на аддон
+						<input id="sp-link" type="text" maxlength="300" autocomplete="off" spellcheck="false" placeholder="https://github.com/…">
+					</label>
+					<label>О чём аддон
+						<textarea id="sp-about" rows="4" maxlength="2000" placeholder="Что он делает и для кого. Нужен аккаунт Problet: предложение уйдёт на проверку как pull request"></textarea>
+					</label>
+				</div>
+				<label class="check" id="sp-attach-row"><input id="sp-attach" type="checkbox" checked> Приложить версию Problet, поток обновлений и систему</label>
 				<p class="support-note" id="sp-attach-note"></p>
 				<div class="buttons"><button type="submit" id="sp-send" class="primary">Отправить</button></div>
 				<p id="sp-msg" class="support-msg"></p>
@@ -838,6 +854,7 @@
 		</label>
 		<p id="addon-error" class="error"></p>
 		<div class="buttons">
+			<button type="button" id="addon-suggest">Предложить свой аддон</button>
 			<button type="button" id="addon-zip">Загрузить архив</button>
 			<button type="button" id="addon-close">Закрыть</button>
 		</div>

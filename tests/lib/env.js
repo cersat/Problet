@@ -26,6 +26,17 @@ function isolated(name) {
 	};
 }
 
+// Папка настоящего профиля Problet на этой машине (с данными пользователя), если он уже создан
+function userProfile() {
+	const home = os.homedir();
+	const base = process.platform === 'win32' ? process.env.APPDATA || path.join(home, 'AppData', 'Roaming') : process.platform === 'darwin' ? path.join(home, 'Library', 'Application Support') : process.env.XDG_CONFIG_HOME || path.join(home, '.config');
+	for (const name of ['Problet', 'problet']) {
+		const dir = path.join(base, name);
+		if (fs.existsSync(path.join(dir, 'data.json'))) return dir;
+	}
+	return '';
+}
+
 const has = (bin) => spawnSync('sh', ['-c', 'command -v ' + bin], { encoding: 'utf8' }).status === 0;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -51,4 +62,4 @@ async function ensureDisplay() {
 }
 const hasWM = () => process.platform !== 'linux' || has('openbox') || !!process.env.WINDOW_MANAGER;
 
-module.exports = { root, work, isolated, has, sleep, ensureDisplay, hasWM };
+module.exports = { root, work, userProfile, isolated, has, sleep, ensureDisplay, hasWM };

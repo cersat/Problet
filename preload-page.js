@@ -177,6 +177,14 @@ if (location.protocol === 'problet:' && !isToolbar) {
 		filesLaunch: (p, how) => call('files:launch', p, how),
 		filesDefault: () => call('files-default:get'),
 		setFilesDefault: (on) => call('files-default:set', !!on),
+		termStart: (opts) => call('term:start', opts),
+		termWrite: (id, text) => call('term:write', id, text),
+		termResize: (id, cols, rows) => call('term:resize', id, cols, rows),
+		termKill: (id) => call('term:kill', id),
+		onTerm: (cb) => {
+			ipcRenderer.on('term:data', (_e, id, text) => cb('data', id, text));
+			ipcRenderer.on('term:exit', (_e, id, code) => cb('exit', id, code));
+		},
 		svgRead: (p) => call('svg:read', p),
 		bmIconGet: (id) => call('bm:icon-get', id),
 		bmIconSet: (id, svg) => call('bm:icon-set', id, svg),
@@ -461,6 +469,7 @@ if (location.protocol === 'problet-addon:') {
 	const m = (name) => (...args) => call(name, ...args);
 	contextBridge.exposeInMainWorld('problet', {
 		lang: ipcRenderer.sendSync('theme:get').lang === 'en' ? 'en' : 'ru', // язык интерфейса браузера: на нём аддон показывает свои надписи
+		mainColor: ipcRenderer.sendSync('theme:get').accent, // акцентный цвет браузера, #rrggbb
 		info: m('info'),
 		on: (name, cb) => {
 			if (typeof cb !== 'function') return;
@@ -505,6 +514,7 @@ if (/^(https?|file):$/.test(location.protocol) && window === window.top) {
 			contextBridge.exposeInIsolatedWorld(x.world, 'problet', {
 				id: x.id,
 				lang,
+				mainColor: ipcRenderer.sendSync('theme:get').accent,
 				send: (msg) => send('send', [msg]),
 				onMessage: (cb) => {
 					if (typeof cb !== 'function') return;
@@ -590,6 +600,17 @@ if (location.protocol !== 'problet:' && window === window.top) {
 		// Свой сайт получает в нём ещё и настоящую систему (problet.os, problet.arch), и она не зависит от маскировки.
 		// Через contextBridge, а не через executeJavaScript: так объект есть уже у первого скрипта страницы
 		const info = { isProblet: true };
+		if (id.mainColor) {
+			// Акцентный цвет браузера: problet.mainColor при загрузке, CSS-переменная --problet-main-color и событие probletmaincolor при смене цвета
+			info.mainColor = id.mainColor;
+			let cssKey = webFrame.insertCSS(':root{--problet-main-color:' + id.mainColor + '}');
+			ipcRenderer.on('theme', (_e, t) => {
+				if (!t || !/^#[0-9a-f]{6}$/i.test(t.accent || '')) return;
+				webFrame.removeInsertedCSS(cssKey);
+				cssKey = webFrame.insertCSS(':root{--problet-main-color:' + t.accent + '}');
+				webFrame.executeJavaScript('dispatchEvent(new CustomEvent("probletmaincolor",{detail:' + JSON.stringify(t.accent) + '}))');
+			});
+		}
 		if (id.realOs) Object.assign(info, { os: id.realOs.os, arch: id.realOs.arch });
 		contextBridge.exposeInMainWorld('problet', info);
 		if (id.kind === 'problet') contextBridge.exposeInMainWorld('isProblet', true);

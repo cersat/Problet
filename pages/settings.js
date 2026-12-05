@@ -541,6 +541,7 @@ window.addEventListener('focus', async () => {
 });
 
 function renderPanels() {
+	$('overflow-note').classList.toggle('hidden', current.tabsPos === 'row'); // вертикальные вкладки не сжимаются и не прокручиваются
 	if (!recording) renderHotkeys(); // у своих кнопок есть клавиши
 	const order = current.panelOrder;
 	const box = $('panel-order');
@@ -1102,6 +1103,11 @@ async function loadCatalog() {
 		const d = document.createElement('span');
 		d.textContent = x.description;
 		what.append(b, d);
+		if (x.author) {
+			const au = document.createElement('small');
+			au.append('Автор: ', Object.assign(document.createElement('span'), { textContent: x.author, translate: false }));
+			what.append(au);
+		}
 		const btn = document.createElement('button');
 		const update = x.installed && x.installed !== x.version;
 		btn.textContent = x.installed ? (update ? 'Обновить' : 'Установлен') : 'Установить';
@@ -1121,6 +1127,12 @@ async function loadCatalog() {
 		box.append(item);
 	}
 }
+$('addon-suggest').addEventListener('click', () => {
+	$('addon-dialog').close();
+	showCategory(sections.indexOf($('support')));
+	$('sp-kind').value = 'addon';
+	spSwitch();
+});
 $('addon-add').addEventListener('click', () => {
 	addonErr('');
 	$('addon-url').value = '';
@@ -1416,9 +1428,29 @@ $('open-passkeys').addEventListener('click', () => run(() => problet.openInNewTa
 
 // ---------- Пространства: инкогнито и локальное ----------
 
+for (const [id, key] of [['space-files', 'spaceFiles'], ['space-terminal', 'spaceTerminal']]) {
+	$(id).addEventListener('change', () => run(async () => {
+		current = await problet.setSettings({ [key]: $(id).value });
+		say('Сохранено');
+	}));
+}
+
 async function renderSpaceFlags() {
 	const box = $('space-flags');
 	const { spaces } = await problet.spaces();
+	for (const [id, key] of [['space-files', 'spaceFiles'], ['space-terminal', 'spaceTerminal']]) {
+		const sel = $(id);
+		sel.textContent = '';
+		sel.append(new Option('Текущее пространство', ''));
+		for (const s of spaces) {
+			const o = new Option(s.name, s.id);
+			o.translate = false; // названия пространств — данные пользователя
+			o.dataset.noi18n = '';
+			sel.append(o);
+		}
+		sel.value = current[key] || '';
+		if (sel.value !== (current[key] || '')) sel.value = ''; // пространство удалили
+	}
 	box.textContent = '';
 	for (const s of spaces.length > 1 ? spaces : []) { // настроить можно, пока пространств больше одного
 		const row = document.createElement('div');
@@ -1516,6 +1548,7 @@ function renderSync(st) {
 	$('sync-out').classList.toggle('hidden', st.logged);
 	$('sync-in').classList.toggle('hidden', !st.logged);
 	$('sync-name').textContent = st.nick;
+	$('sync-admin').classList.toggle('hidden', !st.admin);
 	let text = st.busy ? 'Синхронизирую…' : st.error ? 'Ошибка: ' + st.error : st.last ? 'Последняя синхронизация: ' + new Date(st.last).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', hour12: false }) : 'Ещё не синхронизировалось';
 	$('sync-pw').textContent = st.passwords === 'locked' && !st.error ? 'Пароли ждут: хранилище закрыто' : '';
 	$('sync-state').textContent = text;
@@ -1655,6 +1688,8 @@ setInterval(() => problet.syncStatus().then(renderSync).catch(() => {}), 5000);
 const spKind = () => $('sp-kind').value;
 function spSwitch() {
 	for (const box of document.querySelectorAll('[data-sp]')) box.classList.toggle('hidden', box.dataset.sp !== spKind());
+	$('sp-attach-row').classList.toggle('hidden', spKind() === 'addon'); // аддон версию и систему не прикладывает
+	if (spKind() === 'addon') $('sp-attach-note').textContent = '';
 }
 function spMsg(text, cls, link) {
 	const el = $('sp-msg');
@@ -1676,13 +1711,13 @@ $('sp-attach').addEventListener('change', () => {
 $('support-form').addEventListener('submit', async (e) => {
 	e.preventDefault();
 	const data = { kind: spKind(), title: $('sp-title').value, attach: $('sp-attach').checked };
-	for (const f of ['what', 'steps', 'expected', 'extra', 'idea', 'why', 'others']) data[f] = $('sp-' + f).value;
+	for (const f of ['what', 'steps', 'expected', 'extra', 'idea', 'why', 'others', 'link', 'about']) data[f] = $('sp-' + f).value;
 	$('sp-send').disabled = true;
 	spMsg('Отправляю…');
 	try {
 		const r = await problet.supportSend(data);
 		spMsg(r.number ? 'Готово, обращение №' + r.number + ' создано.' : 'Готово, обращение создано.', 'ok', r.url);
-		for (const id of ['title', 'what', 'steps', 'expected', 'extra', 'idea', 'why', 'others']) $('sp-' + id).value = '';
+		for (const id of ['title', 'what', 'steps', 'expected', 'extra', 'idea', 'why', 'others', 'link', 'about']) $('sp-' + id).value = '';
 	} catch (err) {
 		spMsg(String((err && err.message) || err).replace(/^Error invoking remote method '[^']*': (Error: )?/, ''), 'bad');
 	}

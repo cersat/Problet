@@ -18,7 +18,7 @@ const pageTranslate = require('./pagetranslate');
 const vault = require('./vault');
 const passcsv = require('./passcsv');
 const { tryCalc } = require('./calc');
-const { themePayload, accentList, PRESETS, TINTS, CONTRASTS, UI_SCALES, THEME_KEYS, PALETTES } = require('./theme');
+const { themePayload, accentColor, accentList, PRESETS, TINTS, CONTRASTS, UI_SCALES, THEME_KEYS, PALETTES } = require('./theme');
 const headless = require('./headless');
 const parental = require('./parental');
 const offline = require('./offline');
@@ -297,7 +297,7 @@ const m = {
 	},
 };
 
-const INTERNAL_PAGES = new Set(['settings', 'bookmarks', 'newtab', 'history', 'downloads', 'passwords', 'version', 'spaces', 'chars', 'insecure', 'blocklist', 'cookies', 'pwsave', 'pwfill', 'files', 'svgedit', 'folder', 'bmstar', 'offline', 'game', 'parental', 'notepad', 'welcome']);
+const INTERNAL_PAGES = new Set(['settings', 'bookmarks', 'newtab', 'history', 'downloads', 'passwords', 'version', 'spaces', 'chars', 'insecure', 'blocklist', 'cookies', 'pwsave', 'pwfill', 'files', 'svgedit', 'folder', 'bmstar', 'offline', 'game', 'parental', 'notepad', 'terminal', 'welcome']);
 const FIND_WIDTH = 390;
 const FIND_HEIGHT = 46;
 const NEWTAB = 'problet://newtab/';
@@ -623,6 +623,7 @@ for (const name of ['settings', 'bookmarks', 'history', 'version', 'passwords', 
 INTERNAL_ICONS.parental = ICONS.dataUrl('lock');
 INTERNAL_ICONS.cookies = ICONS.dataUrl('lock');
 INTERNAL_ICONS.files = ICONS.dataUrl('folder');
+INTERNAL_ICONS.terminal = ICONS.dataUrl('terminal');
 let browserIcon = '';
 
 function internalIcon(url) {
@@ -1519,7 +1520,18 @@ function spaceOf(opts) {
 
 const sameUrl = (a, b) => a === b || a.replace(/\/$/, '') === b.replace(/\/$/, '');
 
+// Проводники и терминалы открываются в своих пространствах по умолчанию (настройки spaceFiles и spaceTerminal), пока пространство не названо явно
+function defaultSpaceFor(url) {
+	const key = /^problet:\/\/files([/?#]|$)/i.test(url || '') ? 'spaceFiles' : /^problet:\/\/terminal([/?#]|$)/i.test(url || '') ? 'spaceTerminal' : '';
+	const id = key && settings()[key];
+	return id && spaces.some((x) => x.id === id) ? id : '';
+}
+
 function createTab(url, opts = {}) {
+	if (!opts.space && !opts.afterId) {
+		const space = defaultSpaceFor(url);
+		if (space) opts = { ...opts, space };
+	}
 	// Вкладка, открытая из вкладки инкогнито, тоже инкогнито
 	if (opts.incognito === undefined && opts.afterId) {
 		const from = tabs.find((t) => t.id === opts.afterId);
@@ -1843,15 +1855,23 @@ function openInternal(name) {
 
 // Файл, который система передала браузеру (двойной щелчок, «Открыть с помощью»): текстовый открывается в блокноте, если это включено.
 // Страницы html открываются как страницы: Problet — браузер по умолчанию для них
-// Системная корзина (trash:///) приходит от других программ как адрес папки: на Linux это папка с удалёнными файлами
-function trashUrl() {
-	const dir = path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'Trash', 'files');
-	fs.mkdirSync(dir, { recursive: true });
+// Особые места системы приходят от других программ адресами вроде trash:/// и computer:///: на Linux это обычные папки
+function specialFolder(url) {
+	let dir = '';
+	if (/^trash:/i.test(url)) dir = path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'Trash', 'files'); // корзина: остальное делает проводник Problet
+	else if (/^computer:/i.test(url)) dir = '/';
+	else if (/^network:/i.test(url)) dir = path.join('/run/user', String(process.getuid()), 'gvfs'); // сетевые папки подключены системой сюда
+	else if (/^x-nautilus-desktop:/i.test(url)) dir = app.getPath('desktop');
+	else return '';
+	if (/^trash:/i.test(url)) fs.mkdirSync(dir, { recursive: true });
 	return 'problet://files/?p=' + encodeURIComponent(dir);
 }
 
 function externalFileUrl(url) {
-	if (process.platform === 'linux' && /^trash:/i.test(url)) return trashUrl();
+	if (process.platform === 'linux') {
+		const special = specialFolder(url);
+		if (special) return special;
+	}
 	if (!/^file:/i.test(url)) return url;
 	try {
 		const p = fileURLToPath(url);
@@ -2983,6 +3003,23 @@ function splitMenuItem(tab) {
 	if (!cur || tab.id === cur.id) return [];
 	return [{ label: 'Показать рядом с текущей вкладкой', enabled: !tab.view.virtual && !cur.view.virtual && !tab.hidden, click: () => startSplit(tab.id) }];
 }
+// Перенос вкладки в другое пространство: в пространство-инкогнито можно только вкладки инкогнито
+function moveTabToSpace(tab, id) {
+	if (!spaces.some((x) => x.id === id) || tab.space === id || (spaceFlag(id, 'incognito') && !tab.incognito)) return;
+	const from = tab.space;
+	tab.space = id;
+	if (spaceActive[from] === tab.id) delete spaceActive[from];
+	if (!tab.hidden) spaceActive[id] = spaceActive[id] || tab.id;
+	if (tab.id === activeId && !settings().spacesMerged) {
+		const rest = tabs.filter((t) => t.space === from && !t.hidden);
+		if (rest.length) activateTab(rest[rest.length - 1].id);
+		else createTab(NEWTAB, { space: from }); // пространство опустело — открываем в нём пустую вкладку
+	}
+	sendTabs();
+	scheduleSession();
+	store.notify('spaces');
+}
+
 function showTabMenu(id) {
 	const tab = tabs.find((x) => x.id === id);
 	if (!tab) return;
@@ -2995,6 +3032,7 @@ function showTabMenu(id) {
 		...(tab.incognito ? [] : addons.menuItems('tab', { url: tab.pendingUrl || tab.url, title: tab.title, tabId: tab.id })),
 		{ label: 'Дублировать', click: () => createTab(tab.pendingUrl || tab.view.webContents.getURL() || tab.url, { duplicate: true, afterId: tab.id, title: tab.title, icon: tab.icon }) },
 		{ label: 'Обновить', click: () => tab.view.webContents.reload() },
+		{ label: 'Перенести в пространство', enabled: spaces.some((x) => x.id !== tab.space && (tab.incognito || !x.incognito)), submenu: spaces.filter((x) => x.id !== tab.space && (tab.incognito || !x.incognito)).map((x) => ({ label: x.name, click: () => moveTabToSpace(tab, x.id) })) },
 		{ label: 'Переименовать вкладку', click: () => win.webContents.send('tab-rename', tab.id) },
 		{ label: 'Сохранить для офлайна', enabled: !tab.incognito && pageTranslate.translatable(tab.view.webContents.getURL()) && /^https?:/i.test(tab.view.webContents.getURL()), click: () => saveOfflineNotify(tab) },
 		{ type: 'separator' },
@@ -3293,6 +3331,8 @@ ipcMain.on('identity:get', (e) => {
 	const url = (e.senderFrame && e.senderFrame.url) || e.sender.getURL();
 	const payload = identity.pagePayload(profileFor(url) || identity.build('problet', app.getVersion(), false, !!settings().hideSystem), settings().dnt);
 	// Сайт Problet видит настоящую систему независимо от маскировки и приватности: по ней он предлагает нужный файл для скачивания
+	// Акцентный цвет браузера (problet.mainColor и --problet-main-color): сайтам — если не включено «Скрывать метаданные системы», сайту Problet — всегда
+	if (ipcApp.isOwnSite(url) || !settings().hideSystem) payload.mainColor = accentColor(settings().accent);
 	if (ipcApp.isOwnSite(url)) payload.realOs = { os: process.platform === 'win32' ? 'win' : process.platform === 'darwin' ? 'mac' : 'linux', arch: process.arch };
 	e.returnValue = payload;
 });
@@ -4004,6 +4044,7 @@ ipcMain.handle('search:run', (e, text) => {
 // Проводник (problet://files): список папки, боковая панель, операции с файлами — в filemanager.js.
 // Изменять файлы может только сама страница проводника
 const ipcFiles = require('./ipc-files')(m);
+require('./ipc-terminal')(m);
 
 handle('insecure:proceed', (url) => {
 	const u = new URL(String(url));

@@ -1127,6 +1127,8 @@ dialog textarea { display: block; width: 100%; margin-top: 5px; padding: 8px; bo
 .addon-url { display: flex; gap: 8px; margin-top: 5px; }
 .addon-url input { margin-top: 0 !important; flex: 1; }
 .data-row .what .tag { margin-left: 6px; padding: 1px 6px; border-radius: 6px; background: var(--accent-soft); color: var(--text-strong); font-size: 11px; font-weight: 600; vertical-align: 1px; white-space: nowrap; }
+.badge { margin-left: 8px; padding: 1px 6px; border-radius: 6px; background: var(--accent-soft); color: var(--text-strong); font-size: 11px; font-weight: 600; vertical-align: 1px; white-space: nowrap; }
+.badge.hidden { display: none; }
 .data-row .acts.col { flex-direction: column; flex-wrap: nowrap; align-items: stretch; width: 240px; }
 .data-row .acts.col input[type=password] { width: auto; }
 .data-row .acts { display: flex; gap: 8px; flex: none; flex-wrap: wrap; justify-content: flex-end; }

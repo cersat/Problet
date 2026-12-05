@@ -156,10 +156,11 @@ function cleanOrder(raw) {
 
 // Настройки отдельных кнопок (карточки кнопок в «Панелях»): для каждой кнопки — свои ключи с проверкой и значением по умолчанию
 const DATE_FORMATS = ['short', 'day', 'long', 'full'];
-// Часовой пояс для часов: пусто (местное время) или смещение от UTC: +4, -3:30, UTC+5:45
+// Часовой пояс для часов: пусто (местное время) или смещение от UTC: +4, -3:30, UTC+5:45, UTC или 0 (нулевое смещение)
 function cleanTz(v) {
-	const s = String(v == null ? '' : v).trim().replace(/^(utc|gmt)\s*/i, '').replace('−', '-');
-	if (!s) return '';
+	const raw = String(v == null ? '' : v).trim();
+	const s = raw.replace(/^(utc|gmt)\s*/i, '').replace('−', '-');
+	if (!s) return raw ? '+0' : ''; // «UTC» без смещения — это UTC+0, а не местное время; пусто — местное
 	const m = /^([+-]?)(\d{1,2})(?::(\d{2}))?$/.exec(s);
 	if (!m) return null;
 	const h = Number(m[2]);
@@ -388,6 +389,8 @@ const SETTING_DEFAULTS = {
 	customBlock: '',
 	bmNewTab: false,
 	bmDefaultFolder: '', // куда класть новую закладку: '' — без папки, 'last' — в последнюю выбранную, иначе id папки
+	spaceFiles: '', // пространство, в котором открываются проводники: '' — текущее
+	spaceTerminal: '', // то же для терминалов
 	bmLastFolder: '', // последняя папка, выбранная в окошке закладки
 	bmStar: 'dialog', // что делает ☆: dialog — добавить и показать окошко, toggle — молча добавить или убрать
 	bmBackup: 'week', // автоматическая резервная копия закладок: off, day, week
@@ -643,6 +646,8 @@ function sanitizeSettings(raw) {
 	out.bmBackupDir = typeof r.bmBackupDir === 'string' && r.bmBackupDir.length <= 1024 && path.isAbsolute(r.bmBackupDir) ? r.bmBackupDir : '';
 	out.bmDefaultFolder = cleanFolderRef(r.bmDefaultFolder, true);
 	out.bmLastFolder = cleanFolderRef(r.bmLastFolder, false);
+	out.spaceFiles = str(r.spaceFiles, 40);
+	out.spaceTerminal = str(r.spaceTerminal, 40);
 	out.downloadDir = typeof r.downloadDir === 'string' && r.downloadDir.length <= 1024 && path.isAbsolute(r.downloadDir) ? r.downloadDir : '';
 	keepSettingsButton(out);
 	out.customTemplate = validTemplate(r.customTemplate) ? r.customTemplate.trim() : '';
@@ -1272,6 +1277,11 @@ function setSettings(patch) {
 		const v = cleanFolderRef(p[key], key === 'bmDefaultFolder');
 		if (v !== p[key] || (v && v !== 'last' && !data.folders.some((f) => f.id === v))) throw new Error('Нет такой папки');
 		next[key] = v;
+	}
+	for (const key of ['spaceFiles', 'spaceTerminal']) {
+		if (p[key] === undefined) continue;
+		if (typeof p[key] !== 'string' || p[key].length > 40) throw new Error('Некорректное пространство');
+		next[key] = p[key];
 	}
 	if (p.downloadDir !== undefined) {
 		if (typeof p.downloadDir !== 'string' || p.downloadDir.length > 1024 || (p.downloadDir && !path.isAbsolute(p.downloadDir))) throw new Error('Некорректная папка загрузок');

@@ -122,6 +122,30 @@ module.exports = {
 		const st6 = await b6.st();
 		t.check('.pmd из системы открывается в блокноте независимо от настройки', !!st6.src && st6.src.includes('/notepad/') && decodeURIComponent(st6.src).includes(pmd.replace(/\\/g, '/')), st6);
 		await b6.quit();
+		// Теги: включённые подсвечиваются и снимаются тем же нажатием; автосохранение у каждого блокнота своё; Ctrl+S
+		const b7 = await t.browser({ keep: true });
+		await b7.go('problet://notepad/?f=' + encodeURIComponent(pmd), 1200);
+		await b7.fe(`(() => { const e = d.getElementById('editor'); e.innerHTML = '<h1>тема</h1>'; e.focus(); const r = d.createRange(); r.selectNodeContents(e.firstChild); const s = w.getSelection(); s.removeAllRanges(); s.addRange(r); })()`);
+		await t.sleep(300);
+		const h1 = `[...d.querySelectorAll('#marks button')].find((x) => x.textContent === 'Заголовок 1')`;
+		t.check('включённый тег подсвечен в панели', await b7.fe(`${h1}.classList.contains('on')`) === true);
+		await b7.fe(`${h1}.click()`);
+		await t.sleep(300);
+		const off = await b7.fe(`({ html: d.getElementById('editor').innerHTML, on: ${h1}.classList.contains('on') })`);
+		t.check('повторное нажатие снимает тег', !/<h1/.test(off.html) && off.on === false, off);
+		t.check('у файла автосохранение по умолчанию выключено', await b7.fe(`d.getElementById('auto').checked`) === false);
+		await b7.fe(`d.getElementById('editor').dispatchEvent(new w.Event('input'))`);
+		await t.sleep(1000);
+		t.check('без автосохранения файл не пишется сам', !/тема/.test(fs.readFileSync(pmd, 'utf8')) || fs.readFileSync(pmd, 'utf8') === '<b>лист</b>', fs.readFileSync(pmd, 'utf8'));
+		await b7.fe(`d.getElementById('editor').focus()`);
+		await b7.x('key', 'ctrl+s');
+		await t.sleep(600);
+		t.check('Ctrl+S сохраняет файл', /тема/.test(fs.readFileSync(pmd, 'utf8')), fs.readFileSync(pmd, 'utf8'));
+		await b7.fe(`(() => { const a = d.getElementById('auto'); a.checked = true; a.dispatchEvent(new w.Event('change')); })()`);
+		await b7.fe(`(() => { const e = d.getElementById('editor'); e.innerHTML = 'авто'; e.dispatchEvent(new w.Event('input')); })()`);
+		await t.sleep(1200);
+		t.check('с автосохранением файл пишется сам', /авто/.test(fs.readFileSync(pmd, 'utf8')), fs.readFileSync(pmd, 'utf8'));
+		await b7.quit();
 		t.check('в консоли нет ошибок', b.errors.length === 0 && b2.errors.length === 0, [...b.errors, ...b2.errors].slice(0, 5));
 		fs.rmSync(tmp, { recursive: true, force: true });
 	},

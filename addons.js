@@ -1031,7 +1031,7 @@ async function catalog() {
 		const lo = cleanLocales(x.locales);
 		const l = lo[curLang()] || {};
 		const file = isRel(x.icon) && isIconFile(x.icon);
-		out.push({ id: x.id, name: l.name || str(x.name, 60) || x.id, description: l.description || str(x.description, 300), version: str(x.version, 20), icon: !file && typeof x.icon === 'string' && [...x.icon].length <= 4 ? x.icon : '', iconUrl: file ? new URL(x.path.replace(/\/?$/, '/') + x.icon, base).href : '', installed: a && a.manifest ? a.manifest.version : '' });
+		out.push({ id: x.id, name: l.name || str(x.name, 60) || x.id, description: l.description || str(x.description, 300), version: str(x.version, 20), author: str(x.author, 60) || 'Problet', icon: !file && typeof x.icon === 'string' && [...x.icon].length <= 4 ? x.icon : '', iconUrl: file ? new URL(x.path.replace(/\/?$/, '/') + x.icon, base).href : '', installed: a && a.manifest ? a.manifest.version : '' });
 	}
 	// Иконки-файлы скачиваем сразу, чтобы список показал их как data:
 	await Promise.all(out.map(async (x) => {

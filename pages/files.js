@@ -217,9 +217,13 @@ async function side() {
 			const label = Object.assign(document.createElement('span'), { textContent: it.name });
 			if (it.own) label.setAttribute('translate', 'no'); // имена дисков и закреплённых папок — как есть
 			a.append(label);
-			a.addEventListener('click', () => go(it.path));
-			a.addEventListener('dragover', (ev) => dragOver(ev, it.path));
-			a.addEventListener('drop', (ev) => dropOn(ev, it.path));
+			if (it.system) {
+				a.addEventListener('click', () => act('trash-system', {})); // корзина Windows живёт в оболочке системы
+			} else {
+				a.addEventListener('click', () => go(it.path));
+				a.addEventListener('dragover', (ev) => dragOver(ev, it.path));
+				a.addEventListener('drop', (ev) => dropOn(ev, it.path));
+			}
 			if (removable) {
 				const x = document.createElement('button');
 				x.className = 'unpin';
@@ -234,7 +238,7 @@ async function side() {
 			box.append(a);
 		}
 	};
-	group('Места', s.places);
+	group('Места', s.trash ? [...s.places, s.trash.system ? { name: 'Корзина', path: '', icon: 'trash', system: true } : { name: 'Корзина', path: s.trash.path, icon: 'trash' }] : s.places);
 	group('Закреплённые', s.pins.map((p) => ({ ...p, icon: 'pin', own: true })), true);
 	group('Закладки', (s.bookmarks || []).map((p) => ({ ...p, own: true })));
 	group('Диски', s.drives.map((d) => ({ ...d, own: !/^Корень|^Macintosh/.test(d.name) })));
@@ -323,6 +327,14 @@ function status() {
 	$('t-copy').disabled = !items.length;
 	$('t-rename').disabled = items.length !== 1 || ro;
 	$('t-trash').disabled = !items.length || ro;
+	// в корзине: вернуть на место и очистить; создавать, вставлять и переименовывать там нечего
+	const inTrash = !!(data && data.trash);
+	$('t-restore').classList.toggle('hidden', !(inTrash && data.canRestore));
+	$('t-empty').classList.toggle('hidden', !inTrash);
+	$('t-restore').disabled = !items.some((e) => e.orig);
+	$('t-empty').disabled = !data || !data.entries.length;
+	$('t-trash').title = inTrash ? 'Удалить насовсем (Delete)' : 'В корзину (Delete). Shift+Delete — удалить совсем';
+	if (inTrash) for (const id of ['t-newfolder', 't-newfile', 't-cut', 't-rename', 't-paste']) $(id).disabled = true;
 	$('t-paste').disabled = !clip.count || ro;
 	$('t-terminal').disabled = !data || !!data.virtual;
 	$('clipinfo').textContent = clip.count ? (clip.mode === 'cut' ? 'Вырезано: ' : 'Скопировано: ') + clip.count : '';
@@ -496,6 +508,7 @@ function ask(text, yes) {
 async function remove(forever) {
 	const items = selected();
 	if (!items.length) return;
+	if (data.trash) forever = true; // из корзины можно только насовсем
 	const what = items.length === 1 ? '«' + items[0].name + '»' : 'выбранное (' + items.length + ')';
 	if (forever && !(await ask('Удалить ' + what + ' насовсем? Вернуть из корзины будет нельзя.', 'Удалить'))) return;
 	await act(forever ? 'delete' : 'trash', { paths: items.map((e) => e.path) }, forever ? 'Удалено' : 'Перемещено в корзину');
@@ -628,6 +641,13 @@ $('list').addEventListener('contextmenu', (ev) => {
 			if (/\.(svg|png)$/i.test(one.name)) list.push({ label: 'Открыть в графическом редакторе', icon: 'svgedit', run: () => { location.href = 'problet://svgedit/?p=' + encodeURIComponent(one.path); } });
 		}
 		list.push('-');
+	}
+	if (data.trash) {
+		if (data.canRestore && items.some((e) => e.orig)) list.push({ label: 'Вернуть на место', icon: 'restore', run: restore });
+		if (items.length) list.push({ label: 'Удалить насовсем', icon: 'trash', key: 'Delete', danger: true, run: () => remove(true) });
+		list.push({ label: 'Очистить корзину', icon: 'trash', disabled: !data.entries.length, run: () => $('t-empty').click() });
+		list.push({ label: 'Обновить', icon: 'reload', key: 'F5', run: () => load([...sel]) });
+		return menu(ev.clientX, ev.clientY, list);
 	}
 	if (items.length) {
 		list.push({ label: 'Вырезать', icon: 'cut', key: 'Ctrl+X', disabled: ro, run: () => setClip('cut') });
@@ -783,6 +803,14 @@ $('t-rename').addEventListener('click', () => {
 	if (items.length === 1) startRename(items[0].path);
 });
 $('t-trash').addEventListener('click', (ev) => remove(ev.shiftKey));
+const restore = () => {
+	const items = selected().filter((e) => e.orig);
+	if (items.length) act('restore', { paths: items.map((e) => e.path) }, 'Возвращено: ' + items.length);
+};
+$('t-restore').addEventListener('click', restore);
+$('t-empty').addEventListener('click', async () => {
+	if (await ask('Очистить корзину? Вернуть файлы будет нельзя.', 'Очистить')) await act('empty-trash', {}, 'Корзина очищена');
+});
 $('t-terminal').addEventListener('click', () => act('terminal', {}));
 $('t-pin').addEventListener('click', () => data && !data.virtual && pin(data.path, !$('t-pin').classList.contains('on')));
 $('t-hidden').addEventListener('click', toggleHidden);

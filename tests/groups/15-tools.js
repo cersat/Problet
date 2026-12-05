@@ -72,6 +72,19 @@ module.exports = {
 		await b.fe(`w.problet.spacesSwitch('main')`).catch(() => null);
 		await t.sleep(1500);
 		t.check('возврат в основное пространство — вкладки на месте', JSON.stringify(await tabs()) === JSON.stringify(mainTabs), [await tabs(), mainTabs]);
+		// Проводники открываются в выбранном для них пространстве, а не в текущем
+		await b.go('problet://settings/', 800);
+		await b.fe(`w.problet.setSettings({ spaceFiles: ${JSON.stringify(work.id)} })`);
+		await b.go('problet://files/', 1200);
+		await b.fe(`w.problet.filesTab(${JSON.stringify(require('os').tmpdir())})`);
+		await t.sleep(1500);
+		await b.go('problet://spaces/', 1200);
+		sp = await b.fe(`w.problet.spaces()`);
+		t.check('проводник открылся в пространстве для проводников', sp.current === work.id, sp);
+		await b.fe(`w.problet.spacesSwitch('main')`).catch(() => null);
+		await t.sleep(1000);
+		await b.go('problet://settings/', 800);
+		await b.fe(`w.problet.setSettings({ spaceFiles: '' })`);
 		await b.go('problet://spaces/', 1200);
 		await b.fe(`w.problet.spacesRemove(${JSON.stringify(work && work.id)})`);
 		sp = await b.fe(`w.problet.spaces()`);

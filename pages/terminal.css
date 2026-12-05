@@ -1,0 +1,20 @@
+.term-page { --t-bg: var(--bg); --t-fg: var(--text); margin: 0; height: 100vh; display: flex; flex-direction: column; background: var(--t-bg); color: var(--t-fg); overflow: hidden; }
+.term-page .hidden { display: none !important; }
+#bar { display: flex; align-items: center; gap: 10px; padding: 8px 14px; background: var(--panel); border-bottom: 1px solid var(--border); }
+#name { font-weight: 600; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.grow { flex: 1; }
+#size { color: var(--faint); font-size: 12px; }
+.seg { display: flex; border: 1px solid var(--border-strong); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; background: transparent; }
+.seg button.on { background: var(--accent-soft); color: var(--text-strong); }
+.seg button:disabled { opacity: .45; }
+#scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 6px 10px; box-sizing: border-box; font: 14px/1.25 ui-monospace, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace; cursor: text; }
+#hist > div, #live > div { white-space: pre; height: 1.25em; }
+#hist.hidden { display: none; }
+.cur { background: var(--t-fg); color: var(--t-bg); }
+.term-page:not(.focus) .cur { background: transparent; outline: 1px solid var(--t-fg); outline-offset: -1px; color: inherit; }
+#linebar { padding: 6px 10px; border-top: 1px solid var(--border); background: var(--panel); }
+#line { width: 100%; box-sizing: border-box; height: 32px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--control); color: var(--text); font: 14px ui-monospace, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace; outline: none; }
+#line:focus { border-color: var(--accent); }
+#kb { position: fixed; left: -100px; top: 0; width: 10px; height: 10px; opacity: 0; resize: none; border: 0; padding: 0; }
+#probe { position: absolute; visibility: hidden; white-space: pre; font: 14px/1.25 ui-monospace, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace; }
