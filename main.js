@@ -1240,7 +1240,7 @@ function startSplit(otherId, firstId, ratio) {
 		if (t.splitFocus || !t.view.webContents) continue;
 		t.splitFocus = true;
 		t.view.webContents.on('focus', () => {
-			if (split && (t.id === split.a || t.id === split.b) && t.id !== activeId) activateTab(t.id); // адресная строка следует за страницей, на которой фокус
+			if (split && (t.id === split.a || t.id === split.b) && t.id !== activeId && t.view.getVisible()) activateTab(t.id); // адресная строка следует за страницей, на которой фокус
 		});
 	}
 	activateTab(b.id); // выгруженная страница подгружается
@@ -1897,9 +1897,9 @@ function openStartupTabs() {
 	let list = [];
 	let active = 0;
 	spaces = saved.spaces;
+	currentSpace = saved.space; // пространство, где закрыли браузер, при любом режиме запуска: новые вкладки открываются в нём
 
 	if (s.startup === 'session') {
-		currentSpace = saved.space;
 		list = saved.tabs.map((t) => ({ ...t, restored: true }));
 		active = saved.active;
 	} else {
