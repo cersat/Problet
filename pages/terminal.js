@@ -1,5 +1,5 @@
 // Терминал Problet: problet://terminal/ — оболочка в окне вкладки. Экран и разбор последовательностей — в termcore.js.
-// Два режима ввода: посимвольный (каждая клавиша сразу уходит в оболочку) и построчный (строка набирается внизу и уходит по Enter)
+// Ввод: каждая клавиша сразу уходит в псевдотерминал, режим (строка или символ) выбирает программа
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const scroller = $('scroll');
@@ -7,20 +7,14 @@ const histEl = $('hist');
 const liveEl = $('live');
 const kb = $('kb');
 const MAX_HIST = 5000;
-const MODE_KEY = 'term-mode';
 
 let term = null;
 let sid = 0;
-let hasPty = true;
 let exited = false;
 let focused = false;
 let cw = 8;
 let chh = 17;
-let mode = 'char';
 let title = '';
-try {
-	mode = localStorage.getItem(MODE_KEY) === 'line' ? 'line' : 'char';
-} catch (e) { /* без хранилища режим не запоминается */ }
 
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const tr = (t) => (window.probletTr ? window.probletTr(t) : t); // перевод строк, которые собираются в скрипте
@@ -141,20 +135,10 @@ function setTitle(t) {
 	document.title = (t ? t + ' — ' : '') + tr('Терминал');
 }
 
+// Режим ввода (строка или символ) выбирает сама программа через термиос псевдотерминала: страница всегда отправляет клавиши сразу
 function modeUi() {
-	const line = effectiveMode() === 'line';
-	$('m-char').classList.toggle('on', mode === 'char' && hasPty);
-	$('m-line').classList.toggle('on', mode === 'line' || !hasPty);
-	$('m-char').disabled = !hasPty;
-	$('m-char').title = hasPty ? tr('Каждая нажатая клавиша сразу уходит в оболочку: работают подсказки по Tab, стрелки, vim и другие программы на весь экран') : tr('Без псевдотерминала доступен только построчный ввод: для посимвольного нужен python3 (Linux, macOS)');
-	$('linebar').classList.toggle('hidden', !line);
 	histEl.classList.toggle('hidden', !!(term && term.altOn));
-	(line ? $('line') : kb).focus();
-}
-
-// Полноэкранной программе (vim, less) нужны клавиши сразу, поэтому построчный ввод на время её работы отключается
-function effectiveMode() {
-	return !hasPty || (mode === 'line' && !(term && term.altOn)) ? 'line' : 'char';
+	kb.focus();
 }
 
 function newTerm() {
@@ -184,7 +168,6 @@ async function start() {
 	try {
 		const r = await problet.termStart({ cols: g.cols, rows: g.rows, cwd: params.get('p') || '' });
 		sid = r.id;
-		hasPty = r.pty;
 		$('name').textContent = r.shell + ' — ' + r.cwd;
 		$('name').title = r.cwd;
 		setTitle('');
@@ -263,68 +246,26 @@ kb.addEventListener('paste', (ev) => {
 	if (text) send(term.modes.bracketed ? '\x1b[200~' + text + '\x1b[201~' : text);
 });
 
-// Построчный ввод
-const history = [];
-let hpos = 0;
-$('line').addEventListener('keydown', (ev) => {
-	const input = $('line');
-	if (ev.key === 'Enter') {
-		ev.preventDefault();
-		if (exited) {
-			term.write('\x1bc');
-			histEl.textContent = '';
-			start();
-			return;
-		}
-		const text = input.value;
-		if (text.trim() && history[history.length - 1] !== text) history.push(text);
-		hpos = history.length;
-		input.value = '';
-		send(text + '\n');
-	} else if (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') {
-		ev.preventDefault();
-		hpos = Math.max(0, Math.min(history.length, hpos + (ev.key === 'ArrowUp' ? -1 : 1)));
-		input.value = history[hpos] || '';
-	} else if (ev.ctrlKey && !ev.shiftKey && ev.code === 'KeyC' && !String(getSelection()) && input.selectionStart === input.selectionEnd) {
-		ev.preventDefault();
-		send('\x03');
-	} else if (ev.ctrlKey && !ev.shiftKey && ev.code === 'KeyD' && !input.value) {
-		ev.preventDefault();
-		send('\x04');
-	}
-});
-
 // Фокус: щелчок по экрану (если не выделяют текст) возвращает ввод
 scroller.addEventListener('mouseup', () => {
 	if (String(getSelection())) return;
-	(effectiveMode() === 'line' ? $('line') : kb).focus();
+	kb.focus();
 });
-for (const el of [kb, $('line')]) {
-	el.addEventListener('focus', () => {
-		focused = true;
-		document.body.classList.add('focus');
-		schedule();
-	});
-	el.addEventListener('blur', () => {
-		focused = false;
-		document.body.classList.remove('focus');
-		schedule();
-	});
-}
+kb.addEventListener('focus', () => {
+	focused = true;
+	document.body.classList.add('focus');
+	schedule();
+});
+kb.addEventListener('blur', () => {
+	focused = false;
+	document.body.classList.remove('focus');
+	schedule();
+});
 
-function setMode(m) {
-	mode = m;
-	try {
-		localStorage.setItem(MODE_KEY, m);
-	} catch (e) { /* без хранилища выбор живёт до закрытия вкладки */ }
-	modeUi();
-}
-$('m-char').addEventListener('click', () => setMode('char'));
-$('m-line').addEventListener('click', () => setMode('line'));
 $('clear').addEventListener('click', () => {
 	histEl.textContent = '';
 	send('\x0c');
-	(effectiveMode() === 'line' ? $('line') : kb).focus();
+	kb.focus();
 });
 addEventListener('beforeunload', () => {
 	if (sid) problet.termKill(sid);

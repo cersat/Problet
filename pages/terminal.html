@@ -15,19 +15,12 @@
 		<div id="name" translate="no"></div>
 		<span class="grow"></span>
 		<span id="size" translate="no"></span>
-		<div class="seg" id="modes" role="tablist">
-			<button id="m-char" role="tab" title="Каждая нажатая клавиша сразу уходит в оболочку: работают подсказки по Tab, стрелки, vim и другие программы на весь экран">Посимвольный ввод</button>
-			<button id="m-line" role="tab" title="Строка набирается внизу и уходит в оболочку целиком по Enter">Построчный ввод</button>
-		</div>
 		<button id="clear" title="Очистить экран и историю">Очистить</button>
 	</header>
 	<main id="scroll">
 		<div id="hist" translate="no"></div>
 		<div id="live" translate="no"></div>
 	</main>
-	<div id="linebar" class="hidden">
-		<input id="line" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Строка для оболочки" placeholder="Строка для оболочки: Enter отправляет, стрелки вверх и вниз листают историю">
-	</div>
 	<textarea id="kb" spellcheck="false" autocomplete="off" aria-label="Ввод терминала"></textarea>
 	<span id="probe" translate="no">WWWWWWWWWW</span>
 	<script src="termcore.js"></script>

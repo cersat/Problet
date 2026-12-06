@@ -1,7 +1,7 @@
 {
   "name": "problet",
   "productName": "Problet",
-  "version": "9.8.5",
+  "version": "9.8.6",
   "description": "Problet — минимальный браузер на Electron",
   "main": "boot.js",
   "scripts": {
@@ -27,6 +27,9 @@
       "output": "dist",
       "buildResources": "build"
     },
+    "asarUnpack": [
+      "node_modules/@lydell/**"
+    ],
     "files": [
       "*.js",
       "*.html",
@@ -110,5 +113,8 @@
       }
     ]
   },
-  "desktopName": "problet.desktop"
+  "desktopName": "problet.desktop",
+  "dependencies": {
+    "@lydell/node-pty": "^1.2.0-beta.18"
+  }
 }
