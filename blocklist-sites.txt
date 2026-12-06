@@ -1,8 +1,6 @@
 # Косметические фильтры: прячут рекламу на самой странице там, где её нельзя отрезать по адресу запроса (она приходит с того же домена, что и содержимое).
 # Строка: домены через запятую | селектор CSS. Правило действует на домен и все его поддомены; селектор прячется через display: none.
 # Работает с включённым переключателем рекламы; для YouTube ещё и с переключателем YouTube
-facebook.com | div[role="feed"] > div:has(a[href*="/ads/about"])
-facebook.com | div[data-pagelet^="FeedUnit"]:has(a[href*="/ads/about"])
 facebook.com | div[data-pagelet="RightRail"] div:has(> a[href*="/ads/about"])
 facebook.com | div[data-pagelet*="Ads"]
 facebook.com | div[data-pagelet="MarketplaceSponsored"]

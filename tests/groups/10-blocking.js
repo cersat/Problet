@@ -24,16 +24,16 @@ module.exports = {
 		let r = await pg.ev(`[String(window.adLoaded), String(window.okLoaded)]`);
 		t.check('своё правило блокирует скрипт «рекламы», остальное грузится', r[0] === 'undefined' && r[1] === '1', r);
 		t.check('сервер не получил запрос к заблокированному', !t.server.hits.slice(from).includes('/ads/banner.js'));
-		// Разметка похожа на ленту Facebook: рекламная запись прячется, обычная остаётся
+		// Разметка похожа на Facebook: правая колонка с рекламой прячется, а лента с обычными записями остаётся целой
 		const hide = await pg.ev(`(() => {
-			document.body.innerHTML = '<div role="feed"><div id="ad"><a href="/ads/about/?x=1">Sponsored</a></div><div id="post"><a href="/friend">Post</a></div></div><div data-pagelet="RightRail"><div id="rail"><a href="/ads/about/">ad</a></div></div>';
+			document.body.innerHTML = '<div role="feed"><div id="post1"><a href="/friend">Post</a></div><div id="post2"><a href="/ads/about/?x=1">Sponsored</a><a href="/friend2">Post</a></div></div><div data-pagelet="RightRail"><div id="rail"><a href="/ads/about/?x=1">Sponsored</a></div><div id="railkeep"><a href="/contacts">Contacts</a></div></div>';
 			const st = document.createElement('style');
 			st.textContent = ${JSON.stringify(fbCss)};
 			document.head.append(st);
 			const shown = (id) => getComputedStyle(document.getElementById(id)).display !== 'none';
-			return [shown('ad'), shown('post'), shown('rail')];
+			return [shown('post1'), shown('post2'), shown('rail'), shown('railkeep')];
 		})()`);
-		t.check('правила Facebook прячут рекламные записи и не трогают обычные', hide[0] === false && hide[1] === true && hide[2] === false, hide);
+		t.check('правила Facebook прячут рекламу справа и не прячут записи ленты', hide[0] === true && hide[1] === true && hide[2] === false && hide[3] === true, hide);
 		await b.go('problet://settings/', 1200);
 		const stats = await b.fe(`w.problet.adblockStats()`);
 		t.check('счётчик заблокированного вырос', stats.session >= 1 && stats.total >= 1, stats);
