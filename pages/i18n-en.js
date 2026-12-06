@@ -895,6 +895,7 @@
 		['Спрятать элемент на странице', 'Hide element on page'],
 		['Включить блокировщик на этом сайте', 'Enable the blocker on this site'],
 		['Выключить блокировщик на этом сайте', 'Disable the blocker on this site'],
+		['Хранилище паролей закрыто: открой его на странице паролей', 'The password vault is locked: unlock it on the passwords page'],
 		['Заблокировано рекламных запросов', 'Ad requests blocked'],
 		['Отправлять Do not track', 'Send Do Not Track'],
 		['Сайты получают заголовок DNT: 1. Соблюдать его сайты не обязаны', 'Sites receive the DNT: 1 header. Sites are not obliged to honor it'],

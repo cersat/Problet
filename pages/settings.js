@@ -1321,7 +1321,7 @@ $('pw-check').addEventListener('click', () => run(async () => {
 			box.append(row);
 		}
 	} catch (e) {
-		box.textContent = String(e.message || e);
+		box.textContent = probletTr(errText(e));
 	}
 }));
 $('open-blocklist').addEventListener('click', () => run(() => problet.openInNewTab('blocklist')));
