@@ -1067,7 +1067,66 @@ async function loadExtensions() {
 		acts.append(del);
 		row.append(iconEl(e), what, acts);
 		box.append(row);
+		if (e.addon && e.config && e.config.length) box.append(addonConfigBlock(e));
 	}
+}
+
+// Свои настройки аддона: поля из addon.json, значения хранит браузер
+function addonConfigBlock(e) {
+	const wrap = document.createElement('div');
+	wrap.className = 'ext-config';
+	for (const f of e.config) {
+		const row = document.createElement('div');
+		row.className = 'setting';
+		const what = document.createElement('div');
+		what.className = 'what';
+		what.textContent = f.title;
+		what.translate = false;
+		if (f.description) {
+			const small = document.createElement('small');
+			small.textContent = f.description;
+			what.append(small);
+		}
+		let input;
+		const save = (value) => run(async () => {
+			await problet.addonConfigSet(e.id, { [f.id]: value });
+		});
+		if (f.type === 'switch') {
+			const label = document.createElement('label');
+			label.className = 'switch';
+			input = document.createElement('input');
+			input.type = 'checkbox';
+			input.checked = f.value === true;
+			input.addEventListener('change', () => save(input.checked));
+			label.append(input, document.createElement('span'));
+			row.append(what, label);
+		} else {
+			if (f.type === 'select') {
+				input = document.createElement('select');
+				for (const o of f.options) {
+					const opt = document.createElement('option');
+					opt.value = o.value;
+					opt.textContent = o.title;
+					opt.dataset.noi18n = '';
+					input.append(opt);
+				}
+				input.value = f.value;
+				input.addEventListener('change', () => save(input.value));
+			} else {
+				input = document.createElement('input');
+				input.type = f.type === 'number' ? 'number' : 'text';
+				if (f.type === 'number') {
+					input.min = f.min;
+					input.max = f.max;
+				}
+				input.value = f.value;
+				input.addEventListener('change', () => save(f.type === 'number' ? Number(input.value) : input.value));
+			}
+			row.append(what, input);
+		}
+		wrap.append(row);
+	}
+	return wrap;
 }
 
 // ---------- Добавление аддона Problet: из каталога, по ссылке, из архива ----------

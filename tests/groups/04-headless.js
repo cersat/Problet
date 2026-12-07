@@ -89,6 +89,25 @@ module.exports = {
 		t.check('без --detach команда ждёт конца и печатает отчёт', r7.code === 0 && !!json(r7.out));
 
 		// Сквозной прогон: tools/smoke.js (HTTP-управление, настройки, закладки, проводник, скачивания, аддоны, пароли, пространства, перезапуск)
+		// Автообновление: управляемый headless проверяет обновления сам, разовый --fetch нет
+		const http = require('http');
+		let hits = 0;
+		const rel = http.createServer((rq, rs) => {
+			hits++;
+			rs.setHeader('Content-Type', 'application/json');
+			rs.end(JSON.stringify({ tag_name: 'latest', html_url: 'http://127.0.0.1/', assets: [] }));
+		});
+		await new Promise((r) => rel.listen(0, '127.0.0.1', r));
+		const updEnv = { ...t.env, PROBLET_UPDATE_URL: 'http://127.0.0.1:' + rel.address().port + '/' };
+		const ctl = spawn(ELECTRON, [root, '--no-sandbox', '--headless', '--control-port=0'], { env: updEnv, stdio: 'ignore' });
+		await t.waitFor(() => hits > 0, 20000).catch(() => {});
+		ctl.kill('SIGKILL');
+		t.check('управляемый headless сам проверяет обновления', hits > 0, hits);
+		const before = hits;
+		await run(['--headless', '--fetch=' + base + '/a', '--wait=6000'], updEnv);
+		t.check('разовый --fetch обновления не проверяет', hits === before, [hits, before]);
+		rel.close();
+
 		const smoke = await new Promise((resolve) => {
 			const p = spawn(process.execPath, [path.join(root, 'tools', 'smoke.js')], { env: t.env, cwd: root });
 			let out = '';

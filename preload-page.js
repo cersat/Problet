@@ -257,6 +257,7 @@ if (location.protocol === 'problet:' && !isToolbar) {
 		addonRemove: (id) => call('addon:remove', id),
 		addonReset: (id) => call('addon:reset', id),
 		addonOptions: (id) => call('addon:options', id),
+		addonConfigSet: (id, patch) => call('addon:config-set', id, patch),
 		addonDevtools: (id) => call('addon:devtools', id),
 		importBookmarkItems: (items) => call('bookmarks:import-items', items),
 		bookmarks: () => call('bookmarks:state'),
@@ -492,6 +493,8 @@ if (location.protocol === 'problet-addon:') {
 		settings: { get: m('settings.get'), set: m('settings.set') },
 		requests: { setRules: m('requests.setRules') },
 		sidebar: { toggle: m('sidebar.toggle') },
+		config: { get: m('config.get'), set: m('config.set') },
+		windows: { open: m('windows.open'), close: m('windows.close') },
 		openOptions: m('options.open'),
 	});
 }
@@ -525,6 +528,7 @@ if (/^(https?|file):$/.test(location.protocol) && window === window.top) {
 					handlers.get(x.id).push(cb);
 				},
 				stored: x.data,
+				config: x.config,
 				storage: x.storage ? { get: (k) => send('storage.get', [k]), set: (k, v) => send('storage.set', [k, v]) } : undefined,
 			});
 			for (const css of x.css) webFrame.insertCSS(css);

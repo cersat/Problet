@@ -4570,6 +4570,7 @@ handle('addon:install-zip', async () => {
 	}
 	return addons.installFromZip(file);
 });
+handle('addon:config-set', (id, patch) => addons.configSet(String(id).replace(/^@/, ''), patch));
 handle('addon:remove', (id) => addons.remove(String(id).replace(/^@/, '')));
 handle('addon:reset', (id) => addons.resetPermissions(String(id).replace(/^@/, '')));
 handle('addon:devtools', (id) => addons.devtools(String(id).replace(/^@/, '')));
@@ -5090,7 +5091,8 @@ app.whenReady().then(() => {
 	setInterval(backupIfDue, 3600000);
 	updater.setChannel(settings().updateChannel);
 	sync.init({ store, vault, settings, off: () => safeMode, spaces: { get: syncedSpacesGet, apply: syncedSpacesApply }, tabs: { get: syncedTabsGet }, onApprovals: ipcSync.showApprovals });
-	if (!headless.enabled) updater.schedule(() => ({ every: settings().updateEvery, enabled: settings().autoUpdate, restart: settings().autoRestart, faster: settings().updateFaster, off: safeMode }));
+	// Разовый запуск --fetch живёт секунды и не обновляется; управляемый headless работает долго и обновляется сам: нажать «Перезапустить» там некому, поэтому после загрузки он перезапускается сам с теми же параметрами
+	if (!headless.opt('fetch')) updater.schedule(() => ({ every: settings().updateEvery, enabled: settings().autoUpdate, restart: headless.enabled || settings().autoRestart, faster: settings().updateFaster, off: safeMode }));
 });
 function startHeadless() {
 	if (headless.flag('adblock')) store.setSettings({ adblock: true, blockTrackers: true });

@@ -12,6 +12,7 @@ const extensions = require('./extensions');
 const accel = require('./pages/accel');
 
 const SCHEME = 'problet-addon';
+const CONFIG_TYPES = ['switch', 'select', 'text', 'number'];
 const ID_RE = /^(?!blocked$)[a-z0-9][a-z0-9-]{0,39}$/; // blocked — адрес заглушек блокировщика (problet-addon://blocked/), не id аддона
 const CATALOG = 'https://raw.githubusercontent.com/cersat/ProbletAddons/main/';
 const MAX_FILE = 20 * 1024 * 1024;
@@ -89,6 +90,8 @@ function validate(m) {
 		hotkeys: [],
 		menus: [],
 		sidebar: null,
+		config: [],
+		windows: [],
 	};
 	if (typeof m.icon === 'string') {
 		if (isRel(m.icon) && isIconFile(m.icon)) out.icon = m.icon;
@@ -143,6 +146,36 @@ function validate(m) {
 		if (!isRel(m.sidebar.page) || !/\.html?$/.test(m.sidebar.page)) throw new Error('addon.json: sidebar.page — путь к .html файлу');
 		out.sidebar = { page: m.sidebar.page, title: str(m.sidebar.title, 80) || out.name };
 	}
+	// Свои настройки аддона: браузер сам рисует их в списке расширений и хранит значения
+	for (const f of Array.isArray(m.config) ? m.config.slice(0, 30) : []) {
+		if (!f || !/^[a-z0-9_-]{1,30}$/.test(f.id || '')) throw new Error('addon.json: у настройки нужен id (латиница, цифры, - и _)');
+		if (out.config.some((x) => x.id === f.id)) throw new Error('addon.json: настройки повторяются: ' + f.id);
+		if (!CONFIG_TYPES.includes(f.type)) throw new Error('addon.json: тип настройки «' + f.id + '» — один из: ' + CONFIG_TYPES.join(', '));
+		const field = { id: f.id, type: f.type, title: str(f.title, 100).trim() || f.id, description: str(f.description, 300), default: null };
+		if (f.type === 'select') {
+			field.options = (Array.isArray(f.options) ? f.options.slice(0, 50) : []).filter((o) => o && typeof o.value === 'string' && o.value.length <= 100).map((o) => ({ value: o.value, title: str(o.title, 100) || o.value }));
+			if (!field.options.length) throw new Error('addon.json: у списка «' + f.id + '» нужны options с value и title');
+			field.default = field.options.some((o) => o.value === f.default) ? f.default : field.options[0].value;
+		} else if (f.type === 'number') {
+			field.min = Number.isFinite(f.min) ? f.min : -1e9;
+			field.max = Number.isFinite(f.max) ? f.max : 1e9;
+			field.default = Math.min(field.max, Math.max(field.min, Number.isFinite(f.default) ? f.default : 0));
+		} else if (f.type === 'switch') {
+			field.default = f.default === true;
+		} else {
+			field.default = str(f.default, 500);
+		}
+		out.config.push(field);
+	}
+	// Свои окна: открываются из фона или по кнопке вызовом problet.windows.open(id)
+	for (const w of Array.isArray(m.windows) ? m.windows.slice(0, 5) : []) {
+		if (!w || !/^[a-z0-9_-]{1,30}$/.test(w.id || '')) throw new Error('addon.json: у окна нужен id (латиница, цифры, - и _)');
+		if (!isRel(w.page) || !/\.html?$/.test(w.page)) throw new Error('addon.json: windows.page — путь к .html файлу');
+		if (out.windows.some((x) => x.id === w.id)) throw new Error('addon.json: окна повторяются: ' + w.id);
+		const size = (v, lo, hi, def) => Math.min(hi, Math.max(lo, Math.round(Number(v)) || def));
+		out.windows.push({ id: w.id, page: w.page, title: str(w.title, 80) || out.name, width: size(w.width, 240, 2000, 600), height: size(w.height, 160, 1600, 400) });
+	}
+	if (out.windows.length && !out.background && !out.button) throw new Error('addon.json: окна открываются из фона или по кнопке — нужен background или button');
 	if (!out.content.length && !out.background && !out.button && !out.options && !out.sidebar) throw new Error('addon.json: аддон ничего не делает — нужен content, background, button, options или sidebar');
 	return out;
 }
@@ -154,6 +187,7 @@ function fileList(m) {
 	if (m.background) set.add(m.background);
 	if (m.button && m.button.popup) set.add(m.button.popup);
 	if (m.options) set.add(m.options);
+	for (const w of m.windows) set.add(w.page);
 	if (isIconFile(m.icon)) set.add(m.icon);
 	return [...set];
 }
@@ -278,8 +312,10 @@ function setSafe(on) {
 	if (on === safe) return;
 	safe = on;
 	for (const a of addons.values()) {
-		if (on) stopBackground(a);
-		else startBackground(a);
+		if (on) {
+			stopBackground(a);
+			closeWindows(a);
+		} else startBackground(a);
 	}
 }
 
@@ -518,6 +554,77 @@ function devtools(id) {
 	a.bg.webContents.openDevTools({ mode: 'detach' });
 }
 
+// ---------- Свои настройки и окна ----------
+
+// Значения настроек лежат в файле хранилища аддона под служебным ключом: так они переживают обновление аддона
+const CONFIG_KEY = '@config';
+function configValues(a) {
+	const saved = storageOf(a.id)[CONFIG_KEY] || {};
+	const out = {};
+	for (const f of a.manifest.config) out[f.id] = Object.hasOwn(saved, f.id) && cleanConfigValue(f, saved[f.id]) !== undefined ? saved[f.id] : f.default;
+	return out;
+}
+
+// Значение нужного типа или undefined, если оно не подходит
+function cleanConfigValue(f, v) {
+	if (f.type === 'switch') return typeof v === 'boolean' ? v : undefined;
+	if (f.type === 'select') return f.options.some((o) => o.value === v) ? v : undefined;
+	if (f.type === 'number') return typeof v === 'number' && Number.isFinite(v) ? Math.min(f.max, Math.max(f.min, v)) : undefined;
+	return typeof v === 'string' ? v.slice(0, 500) : undefined;
+}
+
+function setConfig(a, patch) {
+	if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw new Error('Нужен объект вида { id: значение }');
+	const clean = {};
+	for (const [k, v] of Object.entries(patch)) {
+		const f = a.manifest.config.find((x) => x.id === k);
+		if (!f) throw new Error('У аддона нет настройки «' + k + '»');
+		const c = cleanConfigValue(f, v);
+		if (c === undefined) throw new Error('Неверное значение настройки «' + k + '» (тип ' + f.type + ')');
+		clean[k] = c;
+	}
+	const s = storageOf(a.id);
+	s[CONFIG_KEY] = { ...configValues(a), ...clean };
+	storageSave(a.id);
+	const values = configValues(a);
+	emit('config', values, a.id);
+	for (const w of a.windows ? a.windows.values() : []) if (!w.isDestroyed()) w.webContents.send('addon:event', 'config', values, 0);
+	if (ctx.changed) ctx.changed();
+	return values;
+}
+
+function closeWindows(a) {
+	for (const w of a.windows ? [...a.windows.values()] : []) if (!w.isDestroyed()) w.close();
+	if (a.windows) a.windows.clear();
+}
+
+function openWindow(a, id) {
+	const def = a.manifest.windows.find((w) => w.id === String(id));
+	if (!def) throw new Error('У аддона нет окна «' + id + '» в addon.json');
+	if (safe) throw new Error('Безопасный режим: аддоны не работают');
+	if (!a.windows) a.windows = new Map();
+	const old = a.windows.get(def.id);
+	if (old && !old.isDestroyed()) {
+		if (old.isMinimized()) old.restore();
+		old.focus();
+		return;
+	}
+	const { BrowserWindow } = require('electron');
+	const w = new BrowserWindow({ width: def.width, height: def.height, minWidth: 200, minHeight: 120, title: def.title, autoHideMenuBar: true, backgroundColor: '#14141b', webPreferences: { preload: path.join(__dirname, 'preload-page.js'), contextIsolation: true, sandbox: true } });
+	a.windows.set(def.id, w);
+	w.removeMenu();
+	const wc = w.webContents;
+	const own = SCHEME + '://' + a.id + '/';
+	wc.on('will-navigate', (e, url) => {
+		if (!url.startsWith(own)) e.preventDefault();
+	});
+	wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+	w.on('closed', () => {
+		if (a.windows.get(def.id) === w) a.windows.delete(def.id);
+	});
+	w.loadURL(own + def.page).catch((err) => ctx.log('окно аддона не загрузилось', a.id, err.message));
+}
+
 const API = {
 	info: (a) => ({ id: a.id, name: a.manifest.name, version: a.manifest.version, permissions: a.manifest.permissions, problet: app.getVersion(), platform: process.platform }),
 
@@ -712,6 +819,13 @@ const API = {
 		a.rules = cleanRules(rules);
 		return a.rules.length;
 	},
+	'config.get': async (a) => configValues(a),
+	'config.set': async (a, patch) => setConfig(a, patch),
+	'windows.open': async (a, id) => openWindow(a, id),
+	'windows.close': async (a, id) => {
+		const w = a.windows && a.windows.get(String(id));
+		if (w && !w.isDestroyed()) w.close();
+	},
 	'sidebar.toggle': async (a) => {
 		if (!a.manifest.sidebar) throw new Error('У аддона нет sidebar в addon.json');
 		return ctx.toggleSidebar('@' + a.id);
@@ -781,7 +895,7 @@ function contentFor(url) {
 		if (!(at.start.length || at.end.length || at.idle.length || css.length)) continue;
 		const hasStorage = a.manifest.permissions.includes('storage');
 		// Сохранённые данные отдаём сразу вместе со скриптом: так аддон может применить настройку на старте страницы, не дожидаясь ответа главного процесса
-		out.push({ id: a.id, world: a.world, css, js: at, storage: hasStorage, data: hasStorage ? JSON.parse(JSON.stringify(storageOf(a.id))) : undefined });
+		out.push({ id: a.id, world: a.world, css, js: at, config: a.manifest.config.length ? configValues(a) : undefined, storage: hasStorage, data: hasStorage ? JSON.parse(JSON.stringify(storageOf(a.id))) : undefined });
 	}
 	return out;
 }
@@ -850,6 +964,7 @@ function list() {
 			permissions: m ? m.permissions.map((p) => PERMS[p].label) : [],
 			granted,
 			options: !!(m && m.options),
+			config: m ? m.config.map((f) => ({ ...f, value: configValues(a)[f.id] })) : [],
 			hotkeys: m ? m.hotkeys.map((h) => ({ key: h.key, title: h.title })) : [],
 			sidebar: !!(m && m.sidebar),
 			running: !!a.bg,
@@ -1059,6 +1174,7 @@ function remove(id) {
 	const a = addons.get(id);
 	if (!a) throw new Error('Нет такого аддона');
 	stopBackground(a);
+	closeWindows(a);
 	addons.delete(id);
 	delete state[id];
 	saveState();
@@ -1081,4 +1197,8 @@ function removeAll() {
 	for (const id of [...addons.keys()]) remove(id);
 }
 
-module.exports = { hotkey, menuItems, sidebarUrl, devtools, beforeRequest, requestHeaders, setSafe, SCHEME, init, handler, pageUrl, call, reply, emit, contentFor, fromContent, actions, click, list, catalog, installFromCatalog, installFromUrl, installFromZip, remove, removeAll, resetPermissions, validate, matcher, PERMS };
+module.exports = { configSet: (id, patch) => {
+	const a = addons.get(id);
+	if (!a || !a.manifest) throw new Error('Нет такого аддона');
+	return setConfig(a, patch);
+}, hotkey, menuItems, sidebarUrl, devtools, beforeRequest, requestHeaders, setSafe, SCHEME, init, handler, pageUrl, call, reply, emit, contentFor, fromContent, actions, click, list, catalog, installFromCatalog, installFromUrl, installFromZip, remove, removeAll, resetPermissions, validate, matcher, PERMS };
