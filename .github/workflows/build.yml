@@ -95,11 +95,11 @@ jobs:
           - name: Linux
             os: ubuntu-latest
             args: --linux
-            clean: '-linux-(x64|x86_64)[.]'
+            clean: '-linux-(x64|x86_64)(-web)?[.]'
           - name: Linux arm64
             os: ubuntu-24.04-arm
             args: --linux --arm64
-            clean: '-linux-(arm64|aarch64)[.]'
+            clean: '-linux-(arm64|aarch64)(-web)?[.]'
           - name: Windows
             os: windows-latest
             args: --win
@@ -126,6 +126,17 @@ jobs:
         shell: bash
         run: |
           if [ -d dist/nsis-web ]; then mv dist/nsis-web/*.exe dist/; fi
+      # Веб-установщики: маленькие файлы, которые скачивают браузер и запускают его. Linux — AppImage, который заменяет себя настоящим; Windows — портативный exe
+      - name: Веб-установщик Linux (AppImage)
+        if: runner.os == 'Linux'
+        run: bash tools/web-appimage.sh dist
+      - name: Портативный веб-установщик Windows
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          ver=$(node -p "require('./package.json').version")
+          /c/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe -nologo -target:winexe -out:"dist/Problet-$ver-win-x64-web-portable.exe" -r:System.Windows.Forms.dll -r:System.Drawing.dll -r:System.IO.Compression.dll -r:System.IO.Compression.FileSystem.dll installers/windows/WebPortable.cs
+          ls -la dist/*web-portable.exe
       - name: Артефакты
         uses: actions/upload-artifact@v7
         with:

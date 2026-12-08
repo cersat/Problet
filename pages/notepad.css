@@ -21,3 +21,8 @@ main { flex: 1; min-height: 0; display: flex; }
 .hidden { display: none !important; }
 #marks button.on { background: var(--accent-soft); color: var(--text-strong); }
 #auto-wrap { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+#editor h1, #editor h2, #editor h3 { font-weight: normal; }
+#editor code { font-family: ui-monospace, Consolas, monospace; background: var(--surface); padding: 1px 5px; border-radius: 4px; }
+#editor a.fn { text-decoration: none; font-size: 0.8em; vertical-align: super; cursor: pointer; }
+.np-flash { background: var(--accent-soft); transition: background 1.2s; }
+#np-dlg { min-width: 360px; }

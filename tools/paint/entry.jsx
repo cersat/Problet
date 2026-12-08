@@ -363,7 +363,7 @@ class App extends React.Component {
                 </div>
                 <div className={styles.catGrid}>
                     {list.map(it => (
-                        <button key={it.id} title={it.label} disabled={this.state.bitmap} onClick={() => this.insertIcon(it)} dangerouslySetInnerHTML={{__html: ICONS.svg(it.body, {size: 22})}} />
+                        <button key={it.id} title={it.label} disabled={this.state.bitmap} style={{color: /^#[0-9a-f]{6}$/i.test(this.state.catColor) ? this.state.catColor : '#8fa3d9'}} onClick={() => this.insertIcon(it)} dangerouslySetInnerHTML={{__html: ICONS.svg(it.body, {size: 22, width: this.state.catWidth})}} />
                     ))}
                 </div>
                 {list.length ? null : <p className={styles.hint}>{'Ничего не нашлось'}</p>}

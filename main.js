@@ -1368,6 +1368,7 @@ function wireTab(tab) {
 	wc.on('did-navigate-in-page', () => onNavigated(tab));
 	wc.on('did-start-navigation', (details) => {
 		if (!details.isMainFrame || details.isSameDocument) return;
+		forgetFillAsked(tab.id); // новая загрузка страницы: окно подстановки пароля снова можно показать
 		if (!details.url.startsWith('data:text/html')) tab.failedUrl = '';
 		// Если иконка этого сайта уже известна (и кеш иконок включён), показываем её сразу
 		tab.icon = (!tab.incognito && settings().cacheIcons && iconByOrigin.get(originOf(details.url))) || '';
@@ -1434,7 +1435,7 @@ function wireTab(tab) {
 		if (settings().hideCookieBanners) wc.insertCSS(adblock.COOKIE_CSS).catch(() => {});
 	});
 	// Страницы расширений в Chrome Web Store: добавляем свою кнопку «Установить в Problet»
-	const STORE_RE = /^https:\/\/(chromewebstore\.google\.com|chrome\.google\.com\/webstore)\//i;
+	const STORE_RE = /^https:\/\/(chromewebstore\.google\.com|chrome\.google\.com\/webstore|addons\.mozilla\.org)\//i;
 	const injectStoreButton = () => {
 		if (safeMode || !STORE_RE.test(wc.getURL())) return;
 		wc.executeJavaScript(extensions.storeButton(curLang(), extensions.storeIds())).catch(() => {});
@@ -1459,7 +1460,7 @@ function wireTab(tab) {
 		const msg = String(e.message || '');
 		if (!msg.startsWith('__problet_install__') || !STORE_RE.test(wc.getURL())) return;
 		const id = msg.slice(19);
-		if (!/^[a-p]{32}$/.test(id)) return;
+		if (!/^[a-p]{32}$/.test(id) && !/^amo:[\w.@{}-]{1,100}$/.test(id)) return;
 		extensions.installFromStore(id, process.versions.chrome, log).then((ext) => {
 			sendExtActions();
 			log('магазин: установлено «' + ext.name + '»');
@@ -2127,6 +2128,9 @@ handle('pw:offer-current', () => {
 
 // Человек нажал на поле входа: показываем окно подстановки (с вводом мастер-пароля, если хранилище закрыто), раз на страницу
 const fillAsked = new Set();
+function forgetFillAsked(tabId) {
+	for (const k of fillAsked) if (k.startsWith(tabId + '|')) fillAsked.delete(k);
+}
 let fillCtx = null; // { tabId, origin }: для какой страницы открыто окно подстановки
 // Шаблонные логины делятся сами: со знаком @ — адреса почты, остальные — юзернеймы. Номер в списке сохраняется: по нему подставляют
 const isEmailLogin = (s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
@@ -2891,10 +2895,18 @@ function fillMenuItems(wc, params) {
 	const logins = settings().loginTemplates.filter((l) => !isEmailLogin(l)).map((l) => ({ label: l, text: l }));
 	const emails = settings().loginTemplates.filter(isEmailLogin).map((l) => ({ label: l, text: l }));
 	const saved = origin && vault.isUnlocked() ? vault.forOrigin(origin).map((x) => ({ label: x.username || '—', text: x.password })) : [];
+	// Хранилище закрыто (например, само закрылось по времени): пункт открывает окно с вводом мастер-пароля, после него пароль подставляется
+	const tab = tabs.find((t) => t.view.webContents === wc);
+	const locked = origin && tab && vault.exists() && !vault.isUnlocked();
 	return [
 		make('Подставить шаблонный юзернейм', logins, 'Шаблонные логины задаются в настройках, раздел «Пароли»'),
 		make('Подставить шаблонный емейл', emails, 'Шаблонные логины задаются в настройках, раздел «Пароли»; адрес почты — с @'),
-		make('Подставить пароль', saved, vault.isUnlocked() ? 'Для этого сайта нет сохранённых паролей' : 'Хранилище паролей закрыто'),
+		locked
+			? { label: 'Подставить пароль…', toolTip: 'Хранилище паролей закрыто: введи мастер-пароль, и пароль подставится', click: () => {
+				fillCtx = { tabId: tab.id, origin, templates: false, kind: 'user', key: tab.id + '|menu' };
+				openPanel('pwfill', { x: contentSize()[0] - 12, y: toolbarY() + 4, width: 0, height: panelHeight('toolbar') - uiPx(8) });
+			} }
+			: make('Подставить пароль', saved, 'Для этого сайта нет сохранённых паролей'),
 	];
 }
 

@@ -48,6 +48,14 @@ module.exports = {
 			t.check('логин и пароль подставлены', filled[0] === 'кот' && filled[1] === 'секрет', filled);
 		}
 
+		// Та же страница загружена снова: окно подстановки показывается опять (раньше «уже спрашивали» помнилось до перезапуска браузера)
+		await b.go(base + '/login', 1500);
+		pg = await b.page((u) => u === base + '/login');
+		await click(pg, '#l');
+		p = await panel('pwfill');
+		t.check('после повторной загрузки той же страницы окно подстановки показывается снова', !!p);
+		if (p) t.check('и предлагает запись без ввода мастер-пароля: хранилище уже открыто', (await p.ev(`[...document.querySelectorAll('#items button')].some(b => b.textContent.includes('кот'))`)) === true);
+
 		// Предложение сохранить: вошли с новым паролем
 		await b.go(base + '/login', 1500);
 		pg = await b.page((u) => u === base + '/login');

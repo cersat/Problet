@@ -365,6 +365,7 @@ const SETTING_DEFAULTS = {
 	syncSpaces: false, // синхронизировать пространства (названия, без вкладок)
 	syncTabs: false, // синхронизировать открытые вкладки (список для просмотра на других устройствах)
 	notepadDefault: false, // текстовые файлы из проводника открываются в блокноте Problet
+	notepadAuto: {}, // автосохранение блокнота по файлам: путь (у своего листа пустой) -> включено
 	autoUpdate: true,
 	updateEvery: '360',
 	updateChannel: 'stable', // stable — версия на 0.1.0 ниже последней, beta — самая свежая сборка
@@ -1223,6 +1224,12 @@ function setSettings(patch) {
 		const n = cleanCount(p.ntRecentCount, 0);
 		if (!n) throw new Error('Сколько недавних показывать: число от 1 до 30');
 		next.ntRecentCount = n;
+	}
+	if (p.notepadAuto !== undefined) {
+		if (!p.notepadAuto || typeof p.notepadAuto !== 'object' || Array.isArray(p.notepadAuto)) throw new Error('Некорректное значение настройки: notepadAuto');
+		const auto = {};
+		for (const [k, v] of Object.entries(p.notepadAuto).slice(-500)) if (typeof v === 'boolean') auto[String(k).slice(0, 1024)] = v;
+		next.notepadAuto = auto;
 	}
 	if (p.ntBmHidden !== undefined) next.ntBmHidden = cleanIdList(p.ntBmHidden);
 	if (p.accent !== undefined) {

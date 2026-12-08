@@ -145,6 +145,50 @@ module.exports = {
 		await b7.fe(`(() => { const e = d.getElementById('editor'); e.innerHTML = 'авто'; e.dispatchEvent(new w.Event('input')); })()`);
 		await t.sleep(1200);
 		t.check('с автосохранением файл пишется сам', /авто/.test(fs.readFileSync(pmd, 'utf8')), fs.readFileSync(pmd, 'utf8'));
+		// 9.9.0: заголовок снимается и без обёртки, не жирный; вставка текстом; ссылка, сноска, моноширинный; автосохранение переживает перезапуск
+		const mk = (name) => `[...d.querySelectorAll('#marks button')].find((x) => x.textContent === '${name}')`;
+		const bn = await t.browser();
+		await bn.go('problet://notepad/', 1500);
+		await bn.fe(`(() => { const e = d.getElementById('editor'); e.focus(); e.innerHTML = '<h2>Один два</h2>'; const r = d.createRange(); r.setStart(e.firstChild.firstChild, 3); r.collapse(true); const s = w.getSelection(); s.removeAllRanges(); s.addRange(r); ${mk('Заголовок 2')}.click(); })()`);
+		t.check('заголовок 2 в корне листа снимается тем же нажатием', await bn.fe(`!d.querySelector('#editor h2') && d.getElementById('editor').textContent === 'Один два'`));
+		await bn.fe(`(() => { const e = d.getElementById('editor'); e.innerHTML = '<h2>Один</h2>'; })()`);
+		t.check('заголовок не становится жирным сам', await bn.fe(`w.getComputedStyle(d.querySelector('#editor h2')).fontWeight`) === '400');
+		await bn.fe(`(() => { const e = d.getElementById('editor'); e.focus(); e.innerHTML = '<div>а</div>'; const r = d.createRange(); r.selectNodeContents(e.firstChild); r.collapse(false); const s = w.getSelection(); s.removeAllRanges(); s.addRange(r); const dt = new w.DataTransfer(); dt.setData('text/plain', 'строка'); dt.setData('text/html', '<h1>разметка</h1>'); e.dispatchEvent(new w.ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); })()`);
+		t.check('вставка кладёт текст без разметки', await bn.fe(`!d.querySelector('#editor h1') && d.getElementById('editor').textContent === 'астрока'`), await bn.fe(`d.getElementById('editor').innerHTML`));
+		// Моноширинный
+		await bn.fe(`(() => { const e = d.getElementById('editor'); e.focus(); e.innerHTML = '<div>раз два</div>'; const r = d.createRange(); r.setStart(e.firstChild.firstChild, 0); r.setEnd(e.firstChild.firstChild, 3); const s = w.getSelection(); s.removeAllRanges(); s.addRange(r); ${mk('Моноширинный')}.click(); })()`);
+		t.check('Моноширинный оборачивает выделение в code', await bn.fe(`d.querySelector('#editor code') && d.querySelector('#editor code').textContent === 'раз'`));
+		await bn.fe(`(() => { const e = d.getElementById('editor'); const r = d.createRange(); r.setStart(e.querySelector('code').firstChild, 1); r.collapse(true); const s = w.getSelection(); s.removeAllRanges(); s.addRange(r); ${mk('Моноширинный')}.click(); })()`);
+		t.check('повторное нажатие снимает моноширинный', await bn.fe(`!d.querySelector('#editor code')`));
+		// Ссылка
+		await bn.fe(`(() => { const e = d.getElementById('editor'); e.focus(); e.innerHTML = '<div>тут</div>'; const r = d.createRange(); r.selectNodeContents(e.firstChild); r.collapse(false); const s = w.getSelection(); s.removeAllRanges(); s.addRange(r); ${mk('Ссылка')}.click(); })()`);
+		t.check('кнопка Ссылка открывает окно', await bn.fe(`d.getElementById('np-dlg').open`) === true);
+		await bn.fe(`(() => { d.getElementById('np-f1').value = 'javascript:alert(1)'; d.getElementById('np-form').requestSubmit(); })()`);
+		t.check('опасный адрес не принимается', await bn.fe(`d.getElementById('np-dlg').open && d.getElementById('np-err').textContent !== ''`));
+		await bn.fe(`(() => { d.getElementById('np-f1').value = 'example.com/a'; d.getElementById('np-f2').value = 'сайт'; d.getElementById('np-form').requestSubmit(); })()`);
+		await t.sleep(200);
+		const link = await bn.fe(`(() => { const a = d.querySelector('#editor a'); return a && [a.getAttribute('href'), a.textContent]; })()`);
+		t.check('ссылка вставлена с адресом и текстом', link && link[0] === 'https://example.com/a' && link[1] === 'сайт', link);
+		// Сноска
+		await bn.fe(`(() => { const e = d.getElementById('editor'); e.focus(); e.innerHTML = '<div>первая строка</div><div>вторая строка</div><div>итог</div>'; const r = d.createRange(); r.selectNodeContents(e.lastChild); r.collapse(false); const s = w.getSelection(); s.removeAllRanges(); s.addRange(r); ${mk('Сноска')}.click(); })()`);
+		await bn.fe(`(() => { d.getElementById('np-f1').value = 'пояснение'; d.getElementById('np-f3').value = '1'; d.getElementById('np-form').requestSubmit(); })()`);
+		await t.sleep(200);
+		const note = await bn.fe(`(() => { const a = d.querySelector('#editor a.fn'); return a && [a.dataset.line, a.title]; })()`);
+		t.check('сноска помнит содержимое выбранной строки и текст', note && note[0] === 'вторая строка' && note[1] === 'пояснение', note);
+		await bn.fe(`d.querySelector('#editor a.fn').click()`);
+		t.check('щелчок по сноске выделяет нужную строку', await bn.fe(`w.getSelection().toString() === 'вторая строка'`));
+		await bn.fe(`(() => { const e = d.getElementById('editor'); e.insertBefore(Object.assign(d.createElement('div'), { textContent: 'вставили сверху' }), e.firstChild); e.children[1].textContent = 'первая строка'; e.children[2].textContent = 'вторая строка, поправил'; w.getSelection().removeAllRanges(); })()`);
+		await bn.fe(`d.querySelector('#editor a.fn').click()`);
+		t.check('сноска находит строку по содержимому, даже когда строки сдвинулись и текст поправили', await bn.fe(`w.getSelection().toString() === 'вторая строка, поправил'`), await bn.fe(`w.getSelection().toString()`));
+		// Автосохранение запоминается в настройках
+		await bn.fe(`(() => { const a = d.getElementById('auto'); a.checked = false; a.dispatchEvent(new w.Event('change')); })()`);
+		await t.sleep(400);
+		const stored = await bn.fe(`w.problet.getSettings().then((r) => r.settings.notepadAuto)`);
+		t.check('выключенное автосохранение своего листа записано в настройки', stored && stored[''] === false, stored);
+		await bn.go('problet://notepad/', 1500);
+		t.check('после перезагрузки страницы переключатель остаётся выключенным', await bn.fe(`d.getElementById('auto').checked`) === false);
+		await bn.fe(`w.problet.setSettings({ notepadAuto: {} })`);
+		t.check('в консоли блокнота нет ошибок', bn.errors.length === 0, bn.errors.slice(0, 5));
 		await b7.quit();
 		t.check('в консоли нет ошибок', b.errors.length === 0 && b2.errors.length === 0, [...b.errors, ...b2.errors].slice(0, 5));
 		fs.rmSync(tmp, { recursive: true, force: true });

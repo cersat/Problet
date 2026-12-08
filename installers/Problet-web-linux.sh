@@ -1,17 +1,21 @@
 #!/usr/bin/env bash
 # Веб-установщик Problet для Linux. Маленький файл, который скачивает настоящий браузер и становится им:
 # сам файл заменяется на Problet.AppImage (с индикатором загрузки), после чего браузер запускается.
-#   Problet-web-linux.sh [stable|beta]    — stable по умолчанию
+# Тот же скрипт лежит внутри веб-установщика Problet-<версия>-linux-<архитектура>-web.AppImage (его собирает tools/web-appimage.sh).
+#   Problet-web-linux.sh [stable|beta]    — stable по умолчанию; если в имени файла есть «beta» (так сайт называет файл из потока beta), то beta
 # Файл с настоящим браузером ищется на сайте Problet; beta при недоступности сайта берётся прямо с GitHub.
 set -e
 
-CHANNEL="${1:-stable}"
+# SELF — сам файл: у AppImage это переменная APPIMAGE (внутри образа $0 указывает в смонтированную папку)
+SELF="${APPIMAGE:-$(readlink -f "$0")}"
+DEFAULT=stable
+case "$(basename "$SELF")" in *beta*) DEFAULT=beta ;; esac
+CHANNEL="${1:-$DEFAULT}"
 case "$CHANNEL" in stable | beta) ;; *)
 	echo "Поток: stable или beta" >&2
 	exit 2
 	;; esac
 SITE="${PROBLET_SITE:-https://problet.dar-site.uk}/download/$CHANNEL"
-SELF="$(readlink -f "$0")"
 DIR="$(dirname "$SELF")"
 TARGET="$DIR/Problet.AppImage"
 TMP="$(mktemp "$DIR/.Problet-download.XXXXXX")"
@@ -55,4 +59,5 @@ mv -f "$TMP" "$TARGET"
 trap - EXIT
 # Если установщик назывался иначе, чем Problet.AppImage, сам он больше не нужен
 [ "$SELF" = "$TARGET" ] || rm -f "$SELF"
-exec "$TARGET"
+# Переменные образа, из которого запущен установщик, браузеру не нужны: с ними его AppImage может не смонтироваться
+exec env -u APPIMAGE -u APPDIR -u ARGV0 -u OWD "$TARGET"

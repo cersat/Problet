@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 const { session } = require('electron');
+const firefox = require('./ext-firefox');
 
 let ses = null;
 let file = '';
@@ -324,7 +325,7 @@ async function download(url, log) {
 // Идентификаторы расширений, которые уже скачаны из магазина (папка названа как идентификатор)
 function storeIds() {
 	const root = path.join(path.dirname(file), 'extensions') + path.sep;
-	return entries.filter((e) => e.path.startsWith(root)).map((e) => path.basename(e.path));
+	return entries.filter((e) => e.path.startsWith(root)).map((e) => path.basename(e.path)).map((n) => (n.startsWith('amo-') ? 'amo:' + n.slice(4) : n));
 }
 
 // Кнопка «Установить в Problet» на страницах расширений в Chrome Web Store. Родная кнопка магазина в Problet не работает, поэтому рисуем свою.
@@ -346,6 +347,10 @@ function storeButton(lang, installed) {
 		sh.append(style, btn);
 		const st = { installed: new Set(INSTALLED), busy: false, note: '', render: null, done: null };
 		const idNow = () => {
+			if (location.hostname === 'addons.mozilla.org') {
+				const a = /\/addon\/([^/]+)/.exec(location.pathname);
+				return a ? 'amo:' + decodeURIComponent(a[1]) : '';
+			}
 			const m = /\/detail\/(?:[^/]+\/)?([a-p]{32})/.exec(location.pathname);
 			return m ? m[1] : '';
 		};
@@ -382,6 +387,8 @@ function storeButton(lang, installed) {
 }
 
 async function installFromStore(input, chromeVersion, log = () => {}) {
+	const slug = /^amo:/.test(String(input || '')) ? String(input).slice(4) : firefox.amoSlug(input);
+	if (slug) return installFromAmo(slug, log);
 	const id = storeId(input);
 	const dir = path.join(path.dirname(file), 'extensions', id);
 	if (entries.some((e) => e.path === dir)) throw new Error('Это расширение уже установлено');
@@ -417,6 +424,45 @@ async function installFromStore(input, chromeVersion, log = () => {}) {
 	}
 }
 
+// Дополнение из каталога Firefox Add-ons (addons.mozilla.org): xpi — тот же zip; манифест переводится под Chromium (ext-firefox.js)
+async function installFromAmo(slug, log = () => {}) {
+	if (!/^[\w.@{}-]{1,100}$/.test(slug)) throw new Error('Некорректное имя дополнения Firefox');
+	const dir = path.join(path.dirname(file), 'extensions', 'amo-' + slug.replace(/[^\w.-]/g, '_'));
+	if (entries.some((e) => e.path === dir)) throw new Error('Это расширение уже установлено');
+	log('магазин Firefox: запрашиваю ' + slug);
+	let info;
+	try {
+		info = JSON.parse((await download('https://addons.mozilla.org/api/v5/addons/addon/' + encodeURIComponent(slug) + '/?lang=en-US', log)).toString('utf8'));
+	} catch (e) {
+		throw Object.assign(new Error(e.final ? 'В каталоге Firefox нет такого дополнения' : e.message), { cause: e });
+	}
+	const xpi = info && info.current_version && info.current_version.file && info.current_version.file.url;
+	if (typeof xpi !== 'string' || !/^https:\/\/addons\.mozilla\.org\//.test(xpi)) throw new Error('Каталог Firefox не отдал файл дополнения');
+	if (info.type && info.type !== 'extension') throw new Error('Это не расширение (темы и словари не поддерживаются)');
+	const buf = await download(xpi, log);
+	log('магазин Firefox: скачано ' + slug + ', ' + buf.length + ' Б');
+	const tmp = dir + '.tmp';
+	fs.rmSync(tmp, { recursive: true, force: true });
+	fs.mkdirSync(tmp, { recursive: true });
+	try {
+		unzip(buf, tmp);
+		readManifest(tmp);
+		const notes = firefox.patchDir(tmp);
+		if (notes.length) log('магазин Firefox: не перенесено: ' + notes.join(', '));
+		fs.rmSync(dir, { recursive: true, force: true });
+		fs.renameSync(tmp, dir);
+	} catch (e) {
+		fs.rmSync(tmp, { recursive: true, force: true });
+		throw e;
+	}
+	try {
+		return await add(dir);
+	} catch (e) {
+		fs.rmSync(dir, { recursive: true, force: true });
+		throw e;
+	}
+}
+
 // Боковая панель расширения (chrome.sidePanel): адрес её страницы из манифеста или sidepanel.html рядом с ним
 function sidePanelUrl(id) {
 	const e = entries.find((x) => x.id === id);
@@ -436,4 +482,4 @@ function callbackPage(url) {
 	return 'chrome-extension://' + m[1] + '/problet-callback.html?u=' + encodeURIComponent(url);
 }
 
-module.exports = { setSafe, isSafe: () => safe, sidePanelUrl, callbackPage, setLog, init, list, add, remove, actions, pageUrl, installFromStore, storeId, storeIds, storeButton, crxToZip, unzip };
+module.exports = { setSafe, isSafe: () => safe, sidePanelUrl, callbackPage, setLog, init, list, add, remove, actions, pageUrl, installFromStore, installFromAmo, storeId, storeIds, storeButton, crxToZip, unzip };

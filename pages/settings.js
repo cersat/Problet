@@ -1745,7 +1745,10 @@ setInterval(() => problet.syncStatus().then(renderSync).catch(() => {}), 5000);
 // ---------- Поддержка ----------
 
 const spKind = () => $('sp-kind').value;
+// Подсказка в поле заголовка зависит от того, что отправляется
+const SP_TITLE_HINT = { bug: 'Коротко: в чём дело', idea: 'Краткое название или тема идеи', addon: 'Название аддона для предложения' };
 function spSwitch() {
+	$('sp-title').placeholder = SP_TITLE_HINT[spKind()];
 	for (const box of document.querySelectorAll('[data-sp]')) box.classList.toggle('hidden', box.dataset.sp !== spKind());
 	$('sp-attach-row').classList.toggle('hidden', spKind() === 'addon'); // аддон версию и систему не прикладывает
 	if (spKind() === 'addon') $('sp-attach-note').textContent = '';
