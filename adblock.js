@@ -111,6 +111,8 @@ const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="100" vi
 	+ '<text x="150" y="56" text-anchor="middle" font-family="sans-serif" font-size="18" fill="#6b6b7b">' + TEXT + '</text></svg>';
 const FRAME = '<!doctype html><meta charset="utf-8"><body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;'
 	+ 'background:#ececf2;color:#6b6b7b;font:14px sans-serif;overflow:hidden">' + TEXT;
+// Счётчики и трекеры вставляют на страницу картинку 1x1 (иногда без размеров): заглушка 300x100 раздвигает вёрстку, поэтому им отдаём пустой пиксель
+const PIXEL = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>';
 // Загрузчик антиблокировщика Ad-Shield (html-load.com): настоящий возвращает рекламу, а без ответа сайт показывает окно «отключите блокировщик».
 // Подставляем скрипт, который только отвечает на проверку страницы («..._as_req» → «..._as_res»), и больше ничего не делает.
 const ADSHIELD_JS = "addEventListener('message',function(e){var d=e.data;if(typeof d==='string'&&d.slice(-7)==='_as_req')postMessage(d.slice(0,-7)+'_as_res','*')});";
@@ -119,6 +121,7 @@ const isAdShieldHost = (h) => /(^|\.)html-load\.(com|cc)$/.test(String(h).toLowe
 const BLOCKED = {
 	'adshield.js': ['text/javascript', ADSHIELD_JS],
 	'image.svg': ['image/svg+xml', SVG],
+	'pixel.svg': ['image/svg+xml', PIXEL],
 	'frame.html': ['text/html; charset=utf-8', FRAME],
 	'empty.js': ['text/javascript', ''],
 	'empty.css': ['text/css', ''],
@@ -137,8 +140,8 @@ function blockedResponse(name, origin) {
 	return new Response(entry[1], { headers });
 }
 
-function replacement(type) {
-	if (type === 'image') return 'problet-addon://blocked/image.svg';
+function replacement(type, tracker) {
+	if (type === 'image') return 'problet-addon://blocked/' + (tracker ? 'pixel.svg' : 'image.svg');
 	if (type === 'subFrame') return 'problet-addon://blocked/frame.html';
 	if (type === 'script') return 'problet-addon://blocked/empty.js';
 	if (type === 'stylesheet') return 'problet-addon://blocked/empty.css';
@@ -324,7 +327,8 @@ function start(session, store) {
 		if (block) {
 			blocked++;
 			store.addBlocked();
-			const url = replacement(details.resourceType);
+			const tracker = !(kinds.ads && isBlocked(details, { ads: true, trackers: false })) && !isCustomBlocked(details.url, s.customBlock);
+			const url = replacement(details.resourceType, tracker);
 			callback(url && s.adblockStub ? { redirectURL: url } : { cancel: true });
 		} else {
 			callback({});

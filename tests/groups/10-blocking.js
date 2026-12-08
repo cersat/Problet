@@ -14,6 +14,13 @@ module.exports = {
 		t.check('трекеры отделены от рекламы: домен-счётчик режется только переключателем трекеров', ab.isBlockedHost('005.free-counter.co.uk', onlyTrackers) && !ab.isBlockedHost('005.free-counter.co.uk', onlyAds) && ab.isBlockedHost('005.free-counter.co.uk'));
 		t.check('рекламный домен режется только переключателем рекламы', ab.isBlockedHost('0.0.0.0.hpyrdr.com', onlyAds) && !ab.isBlockedHost('0.0.0.0.hpyrdr.com', onlyTrackers));
 		t.check('пиксель Meta по пути — трекер, рекламные пути Google — реклама', ab.isBlocked(fb('https://www.facebook.com/tr/?id=1'), onlyTrackers) && !ab.isBlocked(fb('https://www.facebook.com/tr/?id=1'), onlyAds) && ab.isBlocked(fb('https://www.google.com/pagead/x.js'), onlyAds) && !ab.isBlocked(fb('https://www.google.com/pagead/x.js'), onlyTrackers));
+		// Заглушки: рекламной картинке — баннер, счётчику — пустой пиксель 1x1 (иначе заглушка 300x100 раздвигает вёрстку, как на statcounter)
+		const px = ab.blockedResponse('pixel.svg', null);
+		const bn = ab.blockedResponse('image.svg', null);
+		const img = (u) => ({ url: u, resourceType: 'image' });
+		t.check('счётчик statcounter — трекер, а не реклама', ab.isBlocked(img('https://c.statcounter.com/10011918/0/458f783c/1/'), onlyTrackers) && !ab.isBlocked(img('https://c.statcounter.com/10011918/0/458f783c/1/'), onlyAds));
+		const pxText = px ? await px.text() : '';
+		t.check('заглушка трекера — прозрачный пиксель 1x1, рекламы — баннер', /width="1" height="1"/.test(pxText) && !pxText.includes('text') && bn && (await bn.text()).includes('width="300"'), pxText);
 		// Косметические фильтры сайтов: правила подходят по домену и поддоменам, чужому домену ничего не достаётся
 		const fbCss = ab.siteCss('www.facebook.com');
 		t.check('правила сайта берутся по домену и его поддоменам', fbCss.includes('/ads/about') && ab.siteCss('facebook.com') === fbCss && ab.siteCss('x.com').includes('placementTracking') && ab.siteCss('notfacebook.com') === '' && ab.siteCss('127.0.0.1') === '', fbCss.slice(0, 80));
