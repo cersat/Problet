@@ -135,7 +135,9 @@ jobs:
         shell: bash
         run: |
           ver=$(node -p "require('./package.json').version")
-          /c/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe -nologo -target:winexe -out:"dist/Problet-$ver-win-x64-web-portable.exe" -r:System.Windows.Forms.dll -r:System.Drawing.dll -r:System.IO.Compression.dll -r:System.IO.Compression.FileSystem.dll installers/windows/WebPortable.cs
+          cd installers/windows
+          /c/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe -nologo -target:winexe -out:"../../dist/Problet-$ver-win-x64-web-portable.exe" -r:System.Windows.Forms.dll -r:System.Drawing.dll -r:System.IO.Compression.dll -r:System.IO.Compression.FileSystem.dll WebPortable.cs
+          cd ../..
           ls -la dist/*web-portable.exe
       - name: Артефакты
         uses: actions/upload-artifact@v7
@@ -157,7 +159,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # скрипты-загрузчики общие для всех систем: выкладывает только сборка Linux, иначе параллельные задачи затирают друг друга (ошибка 422)
-          ins=''; [ "${{ matrix.name }}" = 'Linux' ] && ins='installers/*'
+          ins=''; [ "${{ matrix.name }}" = 'Linux' ] && ins=$(find installers -maxdepth 1 -type f)
           files=$(ls dist/*.AppImage dist/*.tar.gz dist/*.exe dist/*.nsis.7z dist/*.zip dist/*.dmg $ins 2>/dev/null || true)
           [ -n "$files" ] || { echo "Нет файлов для выкладки"; exit 1; }
           cur=$(node -p "require('./package.json').version")
@@ -179,7 +181,7 @@ jobs:
           TAG: ${{ inputs.ref }}
         run: |
           # скрипты-загрузчики общие для всех систем: выкладывает только сборка Linux, иначе параллельные задачи затирают друг друга (ошибка 422)
-          ins=''; [ "${{ matrix.name }}" = 'Linux' ] && ins='installers/*'
+          ins=''; [ "${{ matrix.name }}" = 'Linux' ] && ins=$(find installers -maxdepth 1 -type f)
           files=$(ls dist/*.AppImage dist/*.tar.gz dist/*.exe dist/*.nsis.7z dist/*.zip dist/*.dmg $ins 2>/dev/null || true)
           [ -n "$files" ] || { echo "Нет файлов для выкладки"; exit 1; }
           gh release upload "$TAG" $files --clobber
