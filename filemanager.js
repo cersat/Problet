@@ -188,32 +188,55 @@ function gvfsMounts() {
 }
 
 // Закладки файлового менеджера системы (GTK): строки «адрес имя»; сетевые адреса открываются, если эта папка уже подключена
+const gtkFiles = () => [path.join(os.homedir(), '.config', 'gtk-3.0', 'bookmarks'), path.join(os.homedir(), '.gtk-bookmarks')];
+// Путь, на который указывает строка закладки: file:// как есть, сетевой адрес — через уже подключённую папку; иначе ''
+function gtkLinePath(line, mounts) {
+	const m = /^(\S+)(?:\s+(.*))?$/.exec(line.trim());
+	if (!m) return null;
+	let u;
+	try {
+		u = new URL(m[1]);
+	} catch (e) { return null; }
+	let p = '';
+	if (u.protocol === 'file:') p = decodeURIComponent(u.pathname);
+	else {
+		const scheme = u.protocol.replace(':', '');
+		const mount = mounts.find((x) => path.basename(x.path).startsWith(scheme) && path.basename(x.path).includes('host=' + u.hostname));
+		if (mount) p = path.join(mount.path, decodeURIComponent(u.pathname));
+	}
+	return { p, file: u.protocol === 'file:', name: m[2] };
+}
 function gtkBookmarks(mounts) {
 	const out = [];
-	for (const file of [path.join(os.homedir(), '.config', 'gtk-3.0', 'bookmarks'), path.join(os.homedir(), '.gtk-bookmarks')]) {
+	for (const file of gtkFiles()) {
 		let text = '';
 		try {
 			text = fs.readFileSync(file, 'utf8');
 		} catch (e) { continue; }
 		for (const line of text.split(/\r?\n/)) {
-			const m = /^(\S+)(?:\s+(.*))?$/.exec(line.trim());
-			if (!m) continue;
-			let u;
-			try {
-				u = new URL(m[1]);
-			} catch (e) { continue; }
-			let p = '';
-			if (u.protocol === 'file:') p = decodeURIComponent(u.pathname);
-			else {
-				const scheme = u.protocol.replace(':', '');
-				const mount = mounts.find((x) => path.basename(x.path).startsWith(scheme) && path.basename(x.path).includes('host=' + u.hostname));
-				if (mount) p = path.join(mount.path, decodeURIComponent(u.pathname));
-			}
-			if (!p || out.some((x) => x.path === p) || (u.protocol === 'file:' && !isDir(p))) continue;
-			out.push({ name: m[2] || path.basename(p) || p, path: p, icon: u.protocol === 'file:' ? 'bookmarks' : 'globe' });
+			const r = gtkLinePath(line, mounts);
+			if (!r || !r.p || out.some((x) => x.path === r.p) || (r.file && !isDir(r.p))) continue;
+			out.push({ name: r.name || path.basename(r.p) || r.p, path: r.p, icon: r.file ? 'bookmarks' : 'globe' });
 		}
 	}
 	return out.slice(0, 50);
+}
+// Убирает закладку системного файлового менеджера: вычёркивает её строки из файлов закладок GTK
+function removeGtkBookmark(dir) {
+	if (process.platform !== 'linux') return;
+	const mounts = gvfsMounts();
+	for (const file of gtkFiles()) {
+		let text = '';
+		try {
+			text = fs.readFileSync(file, 'utf8');
+		} catch (e) { continue; }
+		const lines = text.split(/\r?\n/);
+		const kept = lines.filter((line) => {
+			const r = gtkLinePath(line, mounts);
+			return !(r && r.p && path.resolve(r.p) === dir);
+		});
+		if (kept.length !== lines.length) fs.writeFileSync(file, kept.join('\n'));
+	}
 }
 
 const isDir = (p) => {
@@ -235,7 +258,9 @@ function pins() {
 }
 function setPin(dir, on) {
 	dir = path.resolve(String(dir));
+	const was = pins().some((p) => p.path === dir);
 	const list = pins().filter((p) => p.path !== dir);
+	if (!on && !was) removeGtkBookmark(dir); // не своя закреплённая папка — значит, закладка системы
 	if (on) list.push({ name: path.basename(dir) || dir, path: dir });
 	fs.writeFileSync(pinsFile(), JSON.stringify(list));
 	return places();

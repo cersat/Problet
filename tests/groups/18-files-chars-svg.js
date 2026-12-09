@@ -20,6 +20,11 @@ module.exports = {
 		await b.go(dir, 1500);
 		const pl = await b.fe(`w.problet.filesPlaces()`);
 		t.check('проводник: закладки системы в боковой панели (чужие и неподключённые не показываются)', process.platform !== 'linux' || (pl.bookmarks.length === 1 && pl.bookmarks[0].name === 'Моя закладка' && pl.bookmarks[0].path === dir), pl.bookmarks);
+		if (process.platform === 'linux') {
+			const after = await b.fe(`w.problet.filesPin(${JSON.stringify(dir)}, false).then(() => w.problet.filesPlaces())`);
+			const left = fs.readFileSync(path.join(home, '.config', 'gtk-3.0', 'bookmarks'), 'utf8');
+			t.check('проводник: закладку системы можно открепить (строка уходит из файла, чужие остаются)', after.bookmarks.length === 0 && !left.includes('Моя закладка') && left.includes('sftp://server.test/data'), left);
+		}
 		t.check('проводник: список сети есть', Array.isArray(pl.network));
 		// Google Диск через GNOME Online Accounts: имена в пути — идентификаторы, людям показываем имена из GIO
 		if (process.platform === 'linux' && process.getuid) {

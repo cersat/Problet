@@ -240,7 +240,7 @@ async function side() {
 	};
 	group('Места', s.trash ? [...s.places, s.trash.system ? { name: 'Корзина', path: '', icon: 'trash', system: true } : { name: 'Корзина', path: s.trash.path, icon: 'trash' }] : s.places);
 	group('Закреплённые', s.pins.map((p) => ({ ...p, icon: 'pin', own: true })), true);
-	group('Закладки', (s.bookmarks || []).map((p) => ({ ...p, own: true })));
+	group('Закладки', (s.bookmarks || []).map((p) => ({ ...p, own: true })), true);
 	group('Диски', s.drives.map((d) => ({ ...d, own: !/^Корень|^Macintosh/.test(d.name) })));
 	group('Сеть', (s.network || []).map((p) => ({ ...p, own: true })));
 	const pinned = data && s.pins.some((p) => p.path === data.path);
