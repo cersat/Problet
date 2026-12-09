@@ -235,6 +235,7 @@ function saveCache() {
 }
 
 async function check(force) {
+	if (hooks.onCheck) hooks.onCheck(); // ядро калькулятора обновляется при каждой проверке
 	if (busy || state.status === 'ready') return state; // скачанное обновление ждёт перезапуска: новая проверка его не сбрасывает
 	busy = true;
 	set({ status: 'checking', message: '' });

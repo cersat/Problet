@@ -109,12 +109,6 @@ module.exports = {
 		store.init(dataDir);
 		t.check('настройки пережили перезапуск модуля', store.getSettings().tabsAlign === 'center' && store.getSettings().engine === 'custom');
 
-		// ---------- Калькулятор в адресной строке ----------
-		const calc = stub.fresh('calc.js');
-		t.check('калькулятор: 2+2*2 = 6', calc.tryCalc('2+2*2') === '6', calc.tryCalc('2+2*2'));
-		t.check('калькулятор: скобки и степень', calc.tryCalc('(1+2)^2') === '9', calc.tryCalc('(1+2)^2'));
-		t.check('калькулятор не трогает обычный текст и адреса', calc.tryCalc('кот') === null && calc.tryCalc('example.com') === null && calc.tryCalc('42') === null);
-
 		// ---------- CSV паролей ----------
 		const csv = stub.fresh('passcsv.js');
 		const rows = [{ origin: 'https://a.test', username: 'я, "кавычки"', password: 'p,a"ss\nword' }];

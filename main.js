@@ -20,7 +20,7 @@ const accel = require('./pages/accel');
 const pageTranslate = require('./pagetranslate');
 const vault = require('./vault');
 const passcsv = require('./passcsv');
-const { tryCalc } = require('./calc');
+const calcEngine = require('./calcengine');
 const { themePayload, accentColor, accentList, PRESETS, TINTS, CONTRASTS, UI_SCALES, THEME_KEYS, PALETTES } = require('./theme');
 const headless = require('./headless');
 const parental = require('./parental');
@@ -300,7 +300,7 @@ const m = {
 	},
 };
 
-const INTERNAL_PAGES = new Set(['settings', 'bookmarks', 'newtab', 'history', 'downloads', 'passwords', 'version', 'spaces', 'chars', 'insecure', 'phishing', 'blocklist', 'cookies', 'pwsave', 'pwfill', 'files', 'svgedit', 'folder', 'bmstar', 'offline', 'game', 'parental', 'notepad', 'terminal', 'welcome']);
+const INTERNAL_PAGES = new Set(['settings', 'bookmarks', 'newtab', 'history', 'downloads', 'passwords', 'version', 'spaces', 'chars', 'insecure', 'phishing', 'blocklist', 'cookies', 'pwsave', 'pwfill', 'files', 'svgedit', 'folder', 'bmstar', 'offline', 'game', 'parental', 'notepad', 'terminal', 'welcome', 'calc']);
 const FIND_WIDTH = 390;
 const FIND_HEIGHT = 46;
 const NEWTAB = 'problet://newtab/';
@@ -622,7 +622,7 @@ function tabTitle(t) {
 const ICONS = require('./pages/icons');
 const fm = require('./filemanager');
 const INTERNAL_ICONS = {};
-for (const name of ['settings', 'bookmarks', 'history', 'version', 'passwords', 'downloads', 'offline', 'svgedit', 'spaces', 'game', 'blocklist', 'notepad']) INTERNAL_ICONS[name] = ICONS.dataUrl(name);
+for (const name of ['settings', 'bookmarks', 'history', 'version', 'passwords', 'downloads', 'offline', 'svgedit', 'spaces', 'game', 'blocklist', 'notepad', 'calc']) INTERNAL_ICONS[name] = ICONS.dataUrl(name);
 INTERNAL_ICONS.parental = ICONS.dataUrl('lock');
 INTERNAL_ICONS.cookies = ICONS.dataUrl('lock');
 INTERNAL_ICONS.files = ICONS.dataUrl('folder');
@@ -3470,8 +3470,9 @@ function buildSuggestions(text) {
 	// «w кошки» — сначала строка «Искать в Википедии»
 	const kw = q ? store.keywordSearch(q) : null;
 	if (kw) items.push({ type: 'keyword', text: q, label: kw.keyword.name, query: kw.query });
-	const calc = q && s.calcSuggest ? tryCalc(q) : null;
-	if (calc !== null) items.push({ type: 'calc', text: calc, label: q });
+	const calc = q && s.calcSuggest ? calcSug.cache.get(q) : null;
+	if (calc) items.push({ type: 'calc', text: calc, label: q });
+	else if (q && s.calcSuggest && !calcSug.cache.has(q)) requestCalcSuggest(q);
 	const searches = s.searchSuggest ? store.searchSuggestions(q, max) : [];
 	const pages = q && s.urlSuggest ? store.searchVisits(q, 12).filter((p) => !store.isSearchUrl(p.url)).slice(0, Math.max(2, Math.round(max / 2))) : [];
 	// Подсказки поисковика приходят позже и встают после истории поиска
@@ -3493,6 +3494,21 @@ const SUGGEST_URLS = {
 	bing: 'https://api.bing.com/osjson.aspx?query=%s',
 	yandex: 'https://suggest.yandex.ru/suggest-ff.cgi?part=%s',
 };
+// Подсказка калькулятора считается в потоке ядра DarCalc: ответ приходит позже и добавляет строку в уже открытый список
+const calcSug = { cache: new Map(), timer: null };
+function requestCalcSuggest(q) {
+	clearTimeout(calcSug.timer);
+	calcSug.timer = setTimeout(async () => {
+		const res = await calcEngine.compute(q);
+		if (calcSug.cache.size > 200) calcSug.cache.clear();
+		calcSug.cache.set(q, res);
+		if (res && sug.live && sug.original.trim() === q && sug.selected === -1) {
+			sug.items = buildSuggestions(sug.original);
+			renderSuggest();
+		}
+	}, 120);
+}
+
 const engineSug = {
 	cache: new Map(),
 	key: (q) => settings().engine + ' ' + q.trim().toLowerCase(),
@@ -3607,9 +3623,8 @@ ipcMain.on('popup-pick', (e, i) => {
 	} else if (item.type === 'keyword') {
 		navigate(item.text);
 	} else if (item.type === 'calc') {
-		// Результат калькулятора кладём в адресную строку, чтобы его можно было скопировать
-		focusWc(win.webContents);
-		win.webContents.send('set-address', { text: item.text, select: true });
+		// Нажатие открывает калькулятор с этим примером
+		navigate('problet://calc/?q=' + encodeURIComponent(item.label));
 	} else {
 		searchFor(item.text);
 	}
@@ -4048,6 +4063,7 @@ ipcMain.on('update-get', (e) => {
 	e.returnValue = fromToolbar(e) ? updater.getState() : null;
 });
 
+handle('calc:core', () => calcEngine.ensure());
 handle('settings:get', () => ({
 	settings: store.rawSettings(),
 	safeMode,
@@ -4736,6 +4752,8 @@ function pageResponse(host, pathname, request, shownUrl) {
 		}
 	}
 	if (!INTERNAL_PAGES.has(host)) return notFoundResponse(request, shownUrl);
+	// Ядро калькулятора лежит не в pages, а в папке данных: оно скачивается и обновляется само
+	if (host === 'calc' && pathname === '/calc-core.js') return calcEngine.has() ? fileResponse(calcEngine.file(), request, shownUrl) : notFoundResponse(request, shownUrl);
 	const name = pathname === '/' || pathname === '' || (host === 'version' && /^\/debug\/?$/.test(pathname)) ? (pathname === '/' || pathname === '' ? host : 'debug') + '.html' : path.posix.basename(pathname);
 	if (!/^[\w-]+\.(html|js|css)$/.test(name)) return notFoundResponse(request, shownUrl);
 	return fileResponse(name === 'theme.css' ? path.join(__dirname, 'theme.css') : path.join(root, name), request, shownUrl); // тема общая для всех окон
@@ -4872,6 +4890,9 @@ function scheduleWindowSave() {
 	winSaveTimer = setTimeout(() => saveWindow(), 500);
 }
 // Перезапуск в новую версию: окно в фоне или свёрнуто — новое тоже не должно забирать фокус
+// Ядро калькулятора обновляется вместе с каждой проверкой обновлений; на старте скачивается, если его ещё нет
+updater.hooks.onCheck = () => calcEngine.update().catch(() => {});
+setTimeout(() => calcEngine.ensure().catch(() => {}), 6000);
 updater.hooks.beforeRestart = () => {
 	clearTimeout(winSaveTimer);
 	saveWindow(!!win && !win.isDestroyed() && (!win.isFocused() || win.isMinimized()));

@@ -365,6 +365,7 @@ const SETTING_DEFAULTS = {
 	syncSpaces: false, // синхронизировать пространства (названия, без вкладок)
 	syncTabs: false, // синхронизировать открытые вкладки (список для просмотра на других устройствах)
 	notepadDefault: false, // текстовые файлы из проводника открываются в блокноте Problet
+	calcFormulas: [], // свои формулы калькулятора (problet://calc)
 	notepadAuto: {}, // автосохранение блокнота по файлам: путь (у своего листа пустой) -> включено
 	autoUpdate: true,
 	updateEvery: '360',
@@ -1224,6 +1225,10 @@ function setSettings(patch) {
 		const n = cleanCount(p.ntRecentCount, 0);
 		if (!n) throw new Error('Сколько недавних показывать: число от 1 до 30');
 		next.ntRecentCount = n;
+	}
+	if (p.calcFormulas !== undefined) {
+		if (!Array.isArray(p.calcFormulas) || p.calcFormulas.some((f) => typeof f !== 'string')) throw new Error('Некорректное значение настройки: calcFormulas');
+		next.calcFormulas = [...new Set(p.calcFormulas.map((f) => f.trim().slice(0, 300)).filter(Boolean))].slice(-100);
 	}
 	if (p.notepadAuto !== undefined) {
 		if (!p.notepadAuto || typeof p.notepadAuto !== 'object' || Array.isArray(p.notepadAuto)) throw new Error('Некорректное значение настройки: notepadAuto');

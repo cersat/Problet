@@ -104,6 +104,7 @@ if (location.protocol === 'problet:' && !isToolbar) {
 	contextBridge.exposeInMainWorld('problet', {
 		reportError: (text) => ipcRenderer.send('page:error', String(text)),
 		getSettings: () => call('settings:get'),
+		calcCore: () => call('calc:core'),
 		setSettings: (patch) => call('settings:set', patch),
 		adlistsStatus: () => call('adlists:status'),
 		adlistsUpdate: () => call('adlists:update'),
