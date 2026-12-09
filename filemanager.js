@@ -92,8 +92,9 @@ function list(dir) {
 		return { path: dir, parent, root, home: os.homedir(), truncated: false, entries: [], error: e.code === 'EACCES' || e.code === 'EPERM' ? 'Нет доступа к папке' : e.code === 'ENOENT' ? 'Такой папки нет' : e.code === 'ENOTDIR' ? 'Это файл, а не папка' : 'Не удалось открыть папку: ' + e.message };
 	}
 	const entries = [];
+	const shown = gvfsNames(dir);
 	for (const name of names.slice(0, LIMIT)) {
-		const e = entryOf(path.join(dir, name), name);
+		const e = entryOf(path.join(dir, name), shown.get(name) || name);
 		if (e) entries.push(e);
 	}
 	const trash = isTrash(dir);
@@ -107,6 +108,22 @@ function list(dir) {
 		}
 	}
 	return { path: dir, parent, root, home: os.homedir(), truncated: names.length > LIMIT, entries, writable: canWrite(dir), trash, canRestore: trash && process.platform === 'linux' };
+}
+
+// В подключённом через GNOME Online Accounts Google Диске настоящие имена файлов в пути — идентификаторы, а имена для людей знает только GIO
+function gvfsNames(dir) {
+	const out = new Map();
+	if (process.platform !== 'linux') return out;
+	const root = gvfsDir() + path.sep;
+	if (!dir.startsWith(root) || dir === root.slice(0, -1)) return out;
+	try {
+		const text = require('child_process').execFileSync('gio', ['list', '-a', 'standard::display-name', dir], { encoding: 'utf8', timeout: 8000, maxBuffer: 16 * 1024 * 1024 });
+		for (const line of text.split('\n')) {
+			const m = /^(.*?)\t[^\t]*\t\([^)]*\)\tstandard::display-name=(.*)$/.exec(line);
+			if (m && m[2] && m[2] !== m[1]) out.set(m[1].replace(/\\x([0-9a-f]{2})/gi, (x, h) => String.fromCharCode(parseInt(h, 16))), m[2].replace(/\\x([0-9a-f]{2})/gi, (x, h) => String.fromCharCode(parseInt(h, 16))));
+		}
+	} catch (e) { /* без gio остаются имена из пути */ }
+	return out;
 }
 
 function canWrite(dir) {

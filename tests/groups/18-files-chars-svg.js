@@ -21,6 +21,29 @@ module.exports = {
 		const pl = await b.fe(`w.problet.filesPlaces()`);
 		t.check('проводник: закладки системы в боковой панели (чужие и неподключённые не показываются)', process.platform !== 'linux' || (pl.bookmarks.length === 1 && pl.bookmarks[0].name === 'Моя закладка' && pl.bookmarks[0].path === dir), pl.bookmarks);
 		t.check('проводник: список сети есть', Array.isArray(pl.network));
+		// Google Диск через GNOME Online Accounts: имена в пути — идентификаторы, людям показываем имена из GIO
+		if (process.platform === 'linux' && process.getuid) {
+			const gv = path.join('/run/user', String(process.getuid()), 'gvfs', 'google-drive:host=test.example', '0AbCdEfId');
+			let made = true;
+			try {
+				fs.mkdirSync(gv, { recursive: true });
+			} catch (e) {
+				made = false;
+			}
+			if (made) {
+				fs.writeFileSync(path.join(gv, '1xYzIdOfFile'), 'x');
+				fs.mkdirSync(path.join(gv, '1AnotherFolderId'));
+				const bin = path.join(t.dir, 'fakebin');
+				fs.mkdirSync(bin, { recursive: true });
+				fs.writeFileSync(path.join(bin, 'gio'), '#!/bin/sh\nprintf "1xYzIdOfFile\\t1\\t(regular)\\tstandard::display-name=Отчёт за год.docx\\n1AnotherFolderId\\t0\\t(directory)\\tstandard::display-name=Фото\\n"\n', { mode: 0o755 });
+				const bg = await t.browser({ env: { ...t.env, PATH: bin + path.delimiter + process.env.PATH } });
+				await bg.go('problet://files/', 1000);
+				const gl = await bg.fe(`w.problet.filesList(${JSON.stringify(gv)})`);
+				t.check('Google Диск в проводнике: показаны имена файлов, а не идентификаторы', gl.entries.some((e) => e.name === 'Отчёт за год.docx' && e.path.endsWith('1xYzIdOfFile')) && gl.entries.some((e) => e.name === 'Фото' && e.dir), JSON.stringify(gl.entries.map((e) => e.name)));
+				await bg.quit();
+				fs.rmSync(path.join('/run/user', String(process.getuid()), 'gvfs', 'google-drive:host=test.example'), { recursive: true, force: true });
+			}
+		}
 		let s = await b.st();
 		t.check('путь к папке открывает проводник', /problet:\/\/files/.test(s.addr) || /files/.test(s.src || ''), s);
 		const names = await b.fe(`[...d.querySelectorAll('#list .row, #list [data-path], .row')].map(e => e.textContent)`);
