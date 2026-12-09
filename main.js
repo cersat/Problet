@@ -1122,12 +1122,12 @@ let sideExt = '';
 let sideTab = -1; // номер страницы (webContents.id), к которой привязана панель: как в Chrome, панель видна только на своей вкладке
 const sideShown = () => {
 	const t = sideView && activeTab();
-	return !!t && !t.view.webContents.isDestroyed() && t.view.webContents.id === sideTab;
+	return !!t && liveWc(t) && t.view.webContents.id === sideTab;
 };
 const sidePanelWidth = () => (sideShown() ? uiPx(SIDE_PANEL_W) : 0);
 function layoutSide() {
 	if (!sideView || !win || win.isDestroyed()) return;
-	if (!tabs.some((t) => !t.view.webContents.isDestroyed() && t.view.webContents.id === sideTab)) { // вкладка панели закрыта
+	if (!tabs.some((t) => liveWc(t) && t.view.webContents.id === sideTab)) { // вкладка панели закрыта
 		closeSidePanel();
 		return;
 	}
@@ -3264,7 +3264,7 @@ function refreshIdentity() {
 	plainProfile = identity.build('problet', app.getVersion(), true, hide);
 	session.defaultSession.setUserAgent(profile.userAgent);
 	if (incSession) incSession.setUserAgent(profile.userAgent);
-	for (const t of tabs) if (t.view.webContents && !t.view.webContents.isDestroyed()) t.view.webContents.setUserAgent(profile.userAgent);
+	for (const t of tabs) if (t.view.webContents && liveWc(t)) t.view.webContents.setUserAgent(profile.userAgent);
 }
 
 // ---------- Разрешения сайтов ----------
@@ -3406,7 +3406,7 @@ function broadcastTheme() {
 	if (popup) popup.webContents.send('theme', payload);
 	if (findView) findView.webContents.send('theme', payload);
 	if (panel) panel.webContents.send('theme', payload);
-	for (const t of tabs) if (t.view.webContents && !t.view.webContents.isDestroyed()) t.view.webContents.send('theme', payload);
+	for (const t of tabs) if (t.view.webContents && liveWc(t)) t.view.webContents.send('theme', payload);
 }
 
 let mergedWas = null;
@@ -4149,14 +4149,14 @@ handle('phishing:proceed', (url) => {
 	if (!/^https?:$/.test(u.protocol)) throw new Error('Неверный адрес');
 	phish.allow(u.hostname);
 	const tab = tabs.find((t) => t.id === activeId);
-	if (tab && !tab.view.webContents.isDestroyed()) tab.view.webContents.loadURL(u.href);
+	if (tab && liveWc(tab)) tab.view.webContents.loadURL(u.href);
 });
 handle('insecure:proceed', (url) => {
 	const u = new URL(String(url));
 	if (u.protocol !== 'http:') throw new Error('Неверный адрес');
 	adblock.allowInsecure(u.hostname);
 	const tab = tabs.find((t) => t.id === activeId);
-	if (tab && !tab.view.webContents.isDestroyed()) tab.view.webContents.loadURL(u.href);
+	if (tab && liveWc(tab)) tab.view.webContents.loadURL(u.href);
 });
 // Ссылка на локальный файл со страницы браузера: в той же вкладке или в новой
 ipcMain.handle('page:open-file', (e, url, newTab) => {
@@ -4278,9 +4278,14 @@ async function setSafeMode(on) {
 	if (win && !win.isDestroyed()) sendExtActions();
 	return safeMode;
 }
+// У закрытой страницы Electron отдаёт webContents = undefined: вкладку с такой страницей пропускаем
+function liveWc(t) {
+	return !!(t && t.view && t.view.webContents && !t.view.webContents.isDestroyed());
+}
+
 // Вкладки для расширений (chrome.tabs в ext-shim.js): номер вкладки — номер её страницы, окно одно
 function extTabList() {
-	return tabs.filter((t) => !t.view.webContents.isDestroyed()).map((t, index) => {
+	return tabs.filter((t) => liveWc(t)).map((t, index) => {
 		const wc = t.view.webContents;
 		const active = t.id === activeId;
 		const b = pageBounds();
@@ -4511,7 +4516,7 @@ async function extDbg(req, extId) {
 		return null;
 	}
 	if (req.op === 'targets') {
-		return tabs.filter((t) => !t.view.webContents.isDestroyed()).map((t) => {
+		return tabs.filter((t) => liveWc(t)).map((t) => {
 			const wc = t.view.webContents;
 			return { type: 'page', id: String(wc.id), tabId: wc.id, title: wc.getTitle(), url: wc.getURL(), attached: wc.debugger.isAttached() };
 		});
@@ -5090,7 +5095,7 @@ app.whenReady().then(() => {
 			lang: curLang,
 			window: () => win,
 			store,
-			tabs: () => tabs.filter((t) => !t.hidden).map((t) => ({ id: t.id, url: t.view.webContents && !t.view.webContents.isDestroyed() ? t.view.webContents.getURL() || t.pendingUrl || t.url : t.url, title: t.title, active: t.id === activeId, incognito: !!t.incognito })),
+			tabs: () => tabs.filter((t) => !t.hidden).map((t) => ({ id: t.id, url: t.view.webContents && liveWc(t) ? t.view.webContents.getURL() || t.pendingUrl || t.url : t.url, title: t.title, active: t.id === activeId, incognito: !!t.incognito })),
 			contents: (id) => {
 				const t = tabs.find((x) => x.id === id);
 				if (!t || !t.view.webContents || t.view.webContents.isDestroyed()) throw new Error('Нет такой вкладки');
