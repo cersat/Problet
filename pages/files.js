@@ -485,6 +485,49 @@ function startRename(p) {
 	inp.addEventListener('click', (ev) => ev.stopPropagation());
 	inp.addEventListener('dblclick', (ev) => ev.stopPropagation());
 }
+async function showProps() {
+	const items = selected().length ? selected() : (data.virtual ? [] : [{ path: data.path, name: data.path.split(/[\\/]/).filter(Boolean).pop() || data.path, dir: true }]);
+	if (!items.length) return;
+	let r;
+	try {
+		r = await problet.filesOp('properties', { paths: items.map((e) => e.path) });
+	} catch (e) {
+		return say(errText(e), true);
+	}
+	const props = r && r.props || [];
+	const box = $('props-body');
+	box.textContent = '';
+	const line = (k, v) => {
+		if (!v && v !== 0) return;
+		const row = document.createElement('div');
+		row.className = 'prop-row';
+		row.append(Object.assign(document.createElement('span'), { className: 'k', textContent: tr(k) }), Object.assign(document.createElement('span'), { className: 'v', textContent: v }));
+		box.append(row);
+	};
+	if (props.length === 1) {
+		const p = props[0];
+		line('Имя', p.name);
+		if (p.missing) line('Статус', tr('Файл не найден'));
+		else {
+			line('Тип', tr(p.isSymlink ? 'Символическая ссылка' : p.dir ? 'Папка' : 'Файл'));
+			line('Путь', p.path);
+			if (p.dir) {
+				line('Размер', fmtSize(p.size) + (p.truncated ? ' (' + tr('подсчёт прерван, слишком много файлов') + ')' : ''));
+				line('Содержит', tr('файлов: ') + p.files + tr(', папок: ') + p.folders);
+			} else line('Размер', fmtSize(p.size));
+			if (p.mtime) line('Изменён', fmtDate(p.mtime));
+		}
+	} else {
+		const ok = props.filter((p) => !p.missing);
+		const size = ok.reduce((n, p) => n + (p.size || 0), 0);
+		const dirs = ok.filter((p) => p.dir).length;
+		line('Выбрано', tr('элементов: ') + props.length);
+		line('Размер', fmtSize(size) + (ok.some((p) => p.truncated) ? ' (' + tr('подсчёт прерван, слишком много файлов') + ')' : ''));
+		if (dirs) line('Из них папок', String(dirs));
+	}
+	$('props').classList.remove('hidden');
+}
+
 function ask(text, yes) {
 	return new Promise((resolve) => {
 		$('modal-text').textContent = text;
@@ -662,6 +705,8 @@ $('list').addEventListener('contextmenu', (ev) => {
 		list.push('-');
 		list.push({ label: 'В корзину', icon: 'trash', key: 'Delete', disabled: ro, run: () => remove(false) });
 		list.push({ label: 'Удалить насовсем', icon: 'trash', key: 'Shift+Del', danger: true, disabled: ro, run: () => remove(true) });
+		list.push('-');
+		list.push({ label: 'Свойства', icon: 'info', key: 'Alt+Enter', run: showProps });
 	} else {
 		list.push('-');
 		list.push({ label: 'Новая папка', icon: 'newFolder', key: 'Ctrl+Shift+N', disabled: ro, run: () => create(true) });
@@ -670,6 +715,7 @@ $('list').addEventListener('contextmenu', (ev) => {
 		list.push({ label: 'Терминал здесь', icon: 'terminal', disabled: data.virtual, run: () => act('terminal', {}) });
 		list.push({ label: 'Копировать путь папки', icon: 'link', disabled: data.virtual, run: () => act('copy-path', { paths: [data.path] }, 'Путь скопирован') });
 		list.push({ label: 'Обновить', icon: 'reload', key: 'F5', run: () => load([...sel]) });
+		if (!data.virtual) list.push({ label: 'Свойства папки', icon: 'info', key: 'Alt+Enter', run: showProps });
 	}
 	menu(ev.clientX, ev.clientY, list);
 });
@@ -691,6 +737,10 @@ document.addEventListener('keydown', (ev) => {
 			if (n) n.focus();
 		}
 		return;
+	}
+	if (ev.altKey && ev.key === 'Enter' && !inField) {
+		ev.preventDefault();
+		return showProps();
 	}
 	if (ctrl && ev.key.toLowerCase() === 'l') {
 		ev.preventDefault();
@@ -813,6 +863,9 @@ $('t-empty').addEventListener('click', async () => {
 });
 $('t-terminal').addEventListener('click', () => act('terminal', {}));
 $('t-pin').addEventListener('click', () => data && !data.virtual && pin(data.path, !$('t-pin').classList.contains('on')));
+$('t-props').addEventListener('click', showProps);
+$('props-close').addEventListener('click', () => $('props').classList.add('hidden'));
+$('props').addEventListener('keydown', (ev) => { if (ev.key === 'Escape') $('props').classList.add('hidden'); });
 $('t-hidden').addEventListener('click', toggleHidden);
 $('t-view').addEventListener('click', () => {
 	view = view === 'grid' ? 'list' : 'grid';
