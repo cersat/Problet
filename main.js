@@ -1320,9 +1320,22 @@ function wireTab(tab) {
 	const wc = tab.view.webContents;
 	const alive = () => tabs.includes(tab) && tab.view.webContents === wc; // страница заменена при выгрузке: события старой не в счёт
 
-	wc.setWindowOpenHandler(({ url }) => {
+	wc.setWindowOpenHandler(({ url, disposition }) => {
+		// window.open с размерами окна (вход через Google и другие всплывающие окна) — настоящее окно: у него есть window.opener,
+		// страница получает его из window.open и закрывает сама. С «deny» сайт получал null и писал «всплывающее окно заблокировано»
+		if (disposition === 'new-window' && /^(https?:\/\/|about:blank$)/i.test(url)) {
+			return { action: 'allow', overrideBrowserWindowOptions: { parent: win, autoHideMenuBar: true, backgroundColor: bgColor() } };
+		}
 		if (/^(https?|file):\/\//i.test(url)) createTab(url, { afterId: tab.id });
 		return { action: 'deny' };
+	});
+	wc.on('did-create-window', (child) => {
+		// Вложенные окна страницы-всплывашки открываем уже вкладками: окно живёт только для входа/оплаты
+		child.setMenuBarVisibility(false);
+		child.webContents.setWindowOpenHandler(({ url }) => {
+			if (/^(https?|file):\/\//i.test(url)) createTab(url, { afterId: tab.id });
+			return { action: 'deny' };
+		});
 	});
 	// Страница закрыла себя сама (window.close(), например всплывающее окно входа через Google) — убираем её вкладку
 	wc.once('destroyed', () => {
