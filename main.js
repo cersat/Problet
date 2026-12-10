@@ -2526,7 +2526,8 @@ const ACTION_RUN = {
 	split: () => {
 		if (split) return clearSplit();
 		const cur = activeTab();
-		const next = visibleTabs().find((t) => t !== cur);
+		// Берём самую недавно открытую вкладку, а не первую в списке — иначе место занимает служебная «Новая вкладка»
+		const next = visibleTabs().filter((t) => t !== cur).sort((a, b) => (b.lastActive || 0) - (a.lastActive || 0))[0];
 		if (next) startSplit(next.id);
 	},
 	passwords: () => openInternal('passwords'),

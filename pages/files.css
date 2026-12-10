@@ -119,3 +119,9 @@
 
 @media (max-width: 760px) { .side { display: none; } .fm-tools button:not(.ib) span { display: none; } }
 @media (max-width: 600px) { .cols, #list.rows .row { grid-template-columns: minmax(0, 1fr) 80px; } .cols .c-date, .row .date { display: none; } }
+.props-box { width: min(440px, 90vw); }
+.props-box h3 { margin: 0 0 12px; }
+.props-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; }
+.prop-row { display: grid; grid-template-columns: 110px 1fr; gap: 10px; font-size: 13px; }
+.prop-row .k { color: var(--muted); }
+.prop-row .v { word-break: break-all; }

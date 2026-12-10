@@ -424,6 +424,8 @@ async function op(kind, args) {
 		case 'copy-path':
 			clipboard.writeText(paths.join('\n'));
 			break;
+		case 'properties':
+			return { ok: true, errors: [], select, props: await propsOf(paths) };
 		case 'terminal':
 			openTerminal(dir || paths[0]);
 			break;
@@ -432,6 +434,69 @@ async function op(kind, args) {
 	}
 	if (errors.length) log('проводник', kind, errors.join('; '));
 	return { ok: !errors.length, errors, select };
+}
+
+// Свойства: имя, тип, размер (для папки — суммарно по всем вложенным файлам, с лимитом по времени), число файлов/папок внутри
+async function propsOf(paths) {
+	const items = paths.map((p) => {
+		let lst, st;
+		try {
+			lst = fs.lstatSync(p);
+			st = lst.isSymbolicLink() ? fs.statSync(p) : lst;
+		} catch (e) {
+			return { path: p, name: path.basename(p), missing: true };
+		}
+		return { path: p, name: path.basename(p), dir: st.isDirectory(), isSymlink: lst.isSymbolicLink(), mtime: lst.mtimeMs, ctime: lst.ctimeMs };
+	});
+	for (const it of items) {
+		if (it.missing) continue;
+		if (it.dir) {
+			const r = dirStats(it.path);
+			it.size = r.size;
+			it.files = r.files;
+			it.folders = r.folders;
+			it.truncated = r.truncated;
+		} else {
+			try {
+				it.size = fs.statSync(it.path).size;
+			} catch (e) {
+				it.size = 0;
+			}
+		}
+	}
+	return items;
+}
+// Рекурсивный размер папки; считаем не дольше 4 секунд, после — помечаем как «truncated» (на больших деревьях окно не подвисает)
+function dirStats(dir) {
+	const stop = Date.now() + 4000;
+	let size = 0, files = 0, folders = 0, truncated = false;
+	const stack = [dir];
+	while (stack.length) {
+		if (Date.now() > stop) {
+			truncated = true;
+			break;
+		}
+		const d = stack.pop();
+		let list;
+		try {
+			list = fs.readdirSync(d, { withFileTypes: true });
+		} catch (e) {
+			continue;
+		}
+		for (const ent of list) {
+			const p = path.join(d, ent.name);
+			if (ent.isDirectory()) {
+				folders++;
+				stack.push(p);
+			} else {
+				files++;
+				try {
+					size += fs.statSync(p).size;
+				} catch (e) { /* файл исчез во время подсчёта */ }
+			}
+		}
+	}
+	return { size, files, folders, truncated };
 }
 
 // Превью картинки для плиток: маленькие файлы как есть, большие png/jpg уменьшаются
