@@ -417,6 +417,7 @@ function tabOfContents(wc) {
 
 const PAGE_PRELOAD = path.join(__dirname, 'preload-page.js');
 let vtBounds = '';
+const vfKeys = new Map(); // последний отправленный прямоугольник каждой рамки
 const vhost = {
 	send: (msg) => {
 		if (win && !win.isDestroyed()) win.webContents.send('vt', msg);
@@ -442,9 +443,20 @@ const vhost = {
 		const key = JSON.stringify(r);
 		if (key === vtBounds) return;
 		vtBounds = key;
+		vfKeys.clear(); // рамки считают положение от общей области
 		vhost.send({ op: 'bounds', ...r });
 	},
 	// Окно панели уже увеличено масштабом интерфейса, а внутренние страницы раньше его не получали: делим обратно
+	// Положение одной рамки внутри общей области страницы; в окне панели единицы масштабированы
+	frameBounds: (id, b) => {
+		const p = pageBounds();
+		const z = uiZ();
+		const r = { x: (b.x - p.x) / z, y: (b.y - p.y) / z, width: b.width / z, height: b.height / z };
+		const key = id + JSON.stringify(r);
+		if (vfKeys.get(id) === key) return;
+		vfKeys.set(id, key);
+		vhost.send({ op: 'fbounds', id, ...r });
+	},
 	cssZoom: (level) => Math.pow(1.2, Number(level) || 0) / uiZ(),
 	print: (vc, opts, cb) => {
 		withGhost(vc, (wc, done) => wc.print(opts, (ok, reason) => {
@@ -504,7 +516,6 @@ function raiseLayers() {
 function swapView(tab, view) {
 	const old = tab.view;
 	tab.view = view;
-	if (view.virtual && split && (tab.id === split.a || tab.id === split.b)) clearSplit(); // внутренняя страница в разделённый экран не встаёт
 	view.setBounds(boundsFor(tab));
 	if (!old.virtual) win.contentView.removeChildView(old);
 	if (!view.virtual) {
@@ -1233,7 +1244,7 @@ function clearSplit() {
 function startSplit(otherId, firstId, ratio) {
 	const a = firstId ? tabs.find((t) => t.id === firstId) : activeTab();
 	const b = tabs.find((t) => t.id === otherId);
-	if (!a || !b || a === b || a.view.virtual || b.view.virtual || a.hidden || b.hidden) return false;
+	if (!a || !b || a === b || a.hidden || b.hidden) return false;
 	clearSplit();
 	split = { a: a.id, b: b.id, ratio: ratio || 0.5 };
 	for (const t of [a, b]) {
@@ -1957,7 +1968,7 @@ function openStartupTabs() {
 		const a = made[saved.split.a];
 		const b = made[saved.split.b];
 		const back = activeId;
-		if (a && b && !a.view.virtual && !b.view.virtual) {
+		if (a && b) {
 			startSplit(b.id, a.id, saved.split.ratio);
 			if (back !== activeId && tabs.some((t) => t.id === back)) activateTab(back);
 		}
@@ -2515,7 +2526,7 @@ const ACTION_RUN = {
 	split: () => {
 		if (split) return clearSplit();
 		const cur = activeTab();
-		const next = visibleTabs().find((t) => t !== cur && !t.view.virtual);
+		const next = visibleTabs().find((t) => t !== cur);
 		if (next) startSplit(next.id);
 	},
 	passwords: () => openInternal('passwords'),
@@ -3052,7 +3063,7 @@ function splitMenuItem(tab) {
 	const cur = activeTab();
 	if (split && (tab.id === split.a || tab.id === split.b)) return [{ label: 'Убрать разделение экрана', click: () => clearSplit() }];
 	if (!cur || tab.id === cur.id) return [];
-	return [{ label: 'Показать рядом с текущей вкладкой', enabled: !tab.view.virtual && !cur.view.virtual && !tab.hidden, click: () => startSplit(tab.id) }];
+	return [{ label: 'Показать рядом с текущей вкладкой', enabled: !tab.hidden, click: () => startSplit(tab.id) }];
 }
 // Перенос вкладки в другое пространство: в пространство-инкогнито можно только вкладки инкогнито
 function moveTabToSpace(tab, id) {
@@ -4878,6 +4889,11 @@ function wireToolbarFrames() {
 ipcMain.on('vt:loaded', (e, title) => {
 	const vt = vtabOfFrame(e.senderFrame);
 	if (vt) vt.view.webContents.loaded(e.senderFrame, title);
+});
+// Щелчок или фокус внутри рамки: в разделённом экране адресная строка следует за этой страницей
+ipcMain.on('vt:focus', (e) => {
+	const vt = vtabOfFrame(e.senderFrame);
+	if (vt) vt.view.webContents.emit('focus');
 });
 ipcMain.on('vt:title', (e, title) => {
 	const vt = vtabOfFrame(e.senderFrame);

@@ -84,6 +84,8 @@ if (location.protocol === 'problet:' && location.host === 'ui' && window !== win
 		lastTitle = document.title;
 		ipcRenderer.send('vt:title', document.title);
 	};
+	window.addEventListener('focus', () => ipcRenderer.send('vt:focus'));
+	window.addEventListener('pointerdown', () => ipcRenderer.send('vt:focus'), true);
 	window.addEventListener('load', () => {
 		lastTitle = document.title;
 		ipcRenderer.send('vt:loaded', document.title);

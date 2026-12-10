@@ -313,7 +313,9 @@ class VirtualView {
 		this.visible = false;
 	}
 	// Все рамки лежат в одной области окна панели: её положение общее
-	setBounds() { this.host.bounds(); }
+	// Свой прямоугольник у каждой рамки: в разделённом экране две страницы стоят рядом
+	setBounds(b) { this.host.bounds(); if (b && !this.webContents.destroyed) this.host.frameBounds(this.webContents.id, b); }
+	getVisible() { return this.visible; }
 	setVisible(v) {
 		v = !!v;
 		if (v === this.visible) return;

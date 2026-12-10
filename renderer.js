@@ -881,6 +881,7 @@ const vhost = document.createElement('div');
 vhost.className = 'vhost';
 document.body.append(vhost);
 const vframes = new Map();
+const vpending = new Map(); // положение рамки, пришедшее раньше самой рамки
 const vshown = new Set(); // какие рамки должны быть видны (команда может прийти раньше самой рамки)
 
 function vZoom(f) {
@@ -900,6 +901,10 @@ problet.onVt((m) => {
 		case 'bounds':
 			Object.assign(vhost.style, { left: m.x + 'px', top: m.y + 'px', width: m.width + 'px', height: m.height + 'px' });
 			break;
+		case 'fbounds':
+			if (f) Object.assign(f.style, { inset: 'auto', left: m.x + 'px', top: m.y + 'px', width: m.width + 'px', height: m.height + 'px' });
+			else vpending.set(m.id, m);
+			break;
 		case 'open': {
 			if (f) f.remove();
 			const el = document.createElement('iframe');
@@ -917,6 +922,11 @@ problet.onVt((m) => {
 			});
 			el.src = m.src;
 			vhost.append(el);
+			if (vpending.has(m.id)) {
+				const pm = vpending.get(m.id);
+				vpending.delete(m.id);
+				Object.assign(el.style, { inset: 'auto', left: pm.x + 'px', top: pm.y + 'px', width: pm.width + 'px', height: pm.height + 'px' });
+			}
 			if (vshown.has(m.id)) el.classList.add('on');
 			vframes.set(m.id, el);
 			vShowing();
