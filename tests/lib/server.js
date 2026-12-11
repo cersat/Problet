@@ -22,6 +22,7 @@ const ROUTES = {
 	'/dark': () => page('Тёмная', '<style>html,body{background:#111;color:#eee}</style><p>тёмный сайт</p>'),
 	'/light': () => page('Светлая', '<style>html,body{background:#fff;color:#111}</style><p>светлый сайт</p>'),
 	'/sound': () => page('Звук', '<p>тишина</p>'),
+	'/csp': () => null, // ответ с заголовком CSP (см. ниже)
 	'/headers': () => null, // ответ собирается из самого запроса (см. ниже)
 	'/ok.js': () => ['text/javascript', 'window.okLoaded = 1;'],
 	'/ads/banner.js': () => ['text/javascript', 'window.adLoaded = 1;'],
@@ -55,6 +56,11 @@ function start() {
 		if (!r) {
 			res.writeHead(404, { 'content-type': 'text/html; charset=utf-8' });
 			return res.end(page('Нет', 'нет такой страницы'));
+		}
+		if (path === '/csp') {
+			// Сайт со строгой CSP: свои встроенные стили и скрипты запрещены
+			res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'self'; style-src 'self'; script-src 'self'" });
+			return res.end(page('CSP', '<p id="p">строгая страница</p>'));
 		}
 		if (path === '/headers') {
 			res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });

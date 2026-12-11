@@ -519,6 +519,11 @@ if (/^(https?|file):$/.test(location.protocol) && window === window.top) {
 		});
 		const lang = ipcRenderer.sendSync('theme:get').lang === 'en' ? 'en' : 'ru';
 		for (const x of list) {
+			// Своя политика безопасности (CSP) у мира аддона: без неё на мир действует CSP сайта, и стили и картинки, которые вставляет аддон, сайт блокирует.
+			// Источник мира — сам сайт, поэтому запросы скрипта аддона к сайту остаются запросами того же источника
+			try {
+				webFrame.setIsolatedWorldInfo(x.world, { securityOrigin: location.origin === 'null' ? 'file://' : location.origin, csp: "default-src * data: blob: 'unsafe-inline' 'unsafe-eval'", name: 'Problet: ' + x.id });
+			} catch (e) { /* остаётся CSP сайта */ }
 			const send = (kind, args) => ipcRenderer.invoke('addon:content', x.id, kind, args);
 			contextBridge.exposeInIsolatedWorld(x.world, 'problet', {
 				id: x.id,
