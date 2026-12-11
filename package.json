@@ -1,7 +1,7 @@
 {
   "name": "problet",
   "productName": "Problet",
-  "version": "9.9.7",
+  "version": "9.9.8",
   "description": "Problet — минимальный браузер на Electron",
   "main": "boot.js",
   "scripts": {
@@ -9,7 +9,7 @@
     "dist": "electron-builder --publish never"
   },
   "devDependencies": {
-    "electron": "^45.6.1",
+    "electron": "^45.7.0",
     "electron-builder": "^26.18.0"
   },
   "author": "cersat",
