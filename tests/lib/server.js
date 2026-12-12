@@ -22,6 +22,7 @@ const ROUTES = {
 	'/dark': () => page('Тёмная', '<style>html,body{background:#111;color:#eee}</style><p>тёмный сайт</p>'),
 	'/light': () => page('Светлая', '<style>html,body{background:#fff;color:#111}</style><p>светлый сайт</p>'),
 	'/sound': () => page('Звук', '<p>тишина</p>'),
+	'/tts': () => page('Чтение', '<nav>меню сайта</nav><main><p id="w">Кот</p><p>' + 'Длинный текст для чтения вслух, его хватит на несколько кусков. '.repeat(12) + '</p></main>'),
 	'/csp': () => null, // ответ с заголовком CSP (см. ниже)
 	'/headers': () => null, // ответ собирается из самого запроса (см. ниже)
 	'/ok.js': () => ['text/javascript', 'window.okLoaded = 1;'],

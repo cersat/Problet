@@ -336,6 +336,76 @@ problet.onDownloadDone(() => {
 	if (opt('downloads').highlight) dlBtn.classList.add('fresh');
 });
 
+// Чтение вслух: главный процесс присылает озвученные куски, панель играет их подряд и просит следующий, когда доиграла очередной
+const ttsPauseBtn = document.getElementById('ttspause');
+const ttsStopBtn = document.getElementById('ttsstop');
+const tts = { sid: 0, on: false, ctx: null, sources: [], playAt: 0, ended: false };
+function ttsReset() {
+	for (const src of tts.sources) {
+		src.onended = null;
+		try {
+			src.stop();
+		} catch (e) { /* ещё не запущен */ }
+	}
+	tts.sources = [];
+	tts.playAt = 0;
+	tts.ended = false;
+}
+function ttsPlay(a) {
+	const ctx = tts.ctx;
+	const buf = ctx.createBuffer(1, a.pcm.length, a.rate);
+	const ch = buf.getChannelData(0);
+	for (let i = 0; i < a.pcm.length; i++) ch[i] = a.pcm[i] / 32768;
+	const src = ctx.createBufferSource();
+	src.buffer = buf;
+	src.connect(ctx.destination);
+	const at = Math.max(tts.playAt, ctx.currentTime + 0.05);
+	src.start(at);
+	tts.playAt = at + buf.duration;
+	tts.sources.push(src);
+	src.onended = () => {
+		tts.sources = tts.sources.filter((x) => x !== src);
+		if (!tts.ended) problet.ttsNeed(tts.sid);
+		else if (!tts.sources.length) problet.ttsDone(tts.sid);
+	};
+}
+problet.onTts((kind, m) => {
+	if (kind === 'state') {
+		const fresh = m.sid !== tts.sid;
+		tts.sid = m.sid;
+		tts.on = m.on;
+		ttsPauseBtn.classList.toggle('hidden', !m.on);
+		ttsStopBtn.classList.toggle('hidden', !m.on);
+		ttsPauseBtn.dataset.icon = m.paused ? 'play' : 'pause';
+		ttsPauseBtn.title = m.paused ? 'Продолжить чтение вслух' : 'Пауза чтения вслух';
+		PROBLET_ICONS.fill(ttsPauseBtn.parentNode);
+		if (fresh) ttsReset();
+		if (!m.on) {
+			if (tts.ctx) tts.ctx.close().catch(() => {});
+			tts.ctx = null; // звуковое устройство освобождается, пока ничего не читается
+			return;
+		}
+		if (!tts.ctx) tts.ctx = new AudioContext();
+		if (m.paused) tts.ctx.suspend().catch(() => {});
+		else tts.ctx.resume().catch(() => {});
+		if (fresh) {
+			// Два куска в запасе: пока играет один, следующий уже готов
+			problet.ttsNeed(tts.sid);
+			problet.ttsNeed(tts.sid);
+		}
+		return;
+	}
+	if (m.sid !== tts.sid || !tts.on || !tts.ctx) return;
+	if (m.end) {
+		tts.ended = true;
+		if (!tts.sources.length) problet.ttsDone(tts.sid);
+		return;
+	}
+	ttsPlay(m);
+});
+ttsPauseBtn.addEventListener('click', () => problet.ttsPause());
+ttsStopBtn.addEventListener('click', () => problet.ttsStop());
+
 // Действия по mousedown, чтобы они срабатывали, даже если список перерисовался между нажатием и отпусканием
 tabsEl.addEventListener('mousedown', (e) => {
 	const tab = e.target.closest('.tab');

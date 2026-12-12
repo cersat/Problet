@@ -356,6 +356,10 @@ button.inner.zoom {
 	color: var(--muted);
 }
 
+button.inner.tts {
+	color: var(--accent);
+}
+
 button.inner.pwoffer {
 	color: var(--accent);
 }

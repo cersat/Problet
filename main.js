@@ -18,6 +18,7 @@ const extapi = require('./extapi');
 const addons = require('./addons');
 const accel = require('./pages/accel');
 const pageTranslate = require('./pagetranslate');
+const tts = require('./tts');
 const vault = require('./vault');
 const passcsv = require('./passcsv');
 const calcEngine = require('./calcengine');
@@ -2405,6 +2406,8 @@ let capturingHotkey = false; // пока на странице настроек 
 
 // Перевод страниц: целевой язык — из настроек, «авто» берёт язык интерфейса
 const translator = pageTranslate.create({ onChange: (tab) => { if (tab.id === activeId) sendState(); }, log });
+// Чтение вслух встроенными голосами: звук играет панель браузера
+const reader = tts.create({ target: () => (win && !win.isDestroyed() ? win.webContents : null), voice: () => settings().ttsVoice, log });
 const translateTarget = () => (settings().translateTo && settings().translateTo !== 'auto' ? settings().translateTo : i18nMain.lang());
 
 // Тёмная тема любой страницы: инверсия цветов, повторный вызов возвращает как было
@@ -2490,6 +2493,10 @@ const ACTION_RUN = {
 	translate: () => {
 		const tab = activeTab();
 		if (tab) translator.toggle(tab, translateTarget());
+	},
+	readAloud: () => {
+		if (reader.active()) reader.stop();
+		else reader.readPage(activeContents(), 'auto');
 	},
 	address: () => focusAddress(),
 	newTab: () => createTab(NEWTAB),
@@ -2987,6 +2994,7 @@ function showPageMenu(tab, params) {
 			rememberSearch(text, tab);
 			createTab(store.searchUrl(text), { afterId: tab.id });
 		});
+		item('Прочитать вслух', () => reader.start(params.selectionText));
 		sep();
 	}
 	if (!params.isEditable) {
@@ -2995,6 +3003,8 @@ function showPageMenu(tab, params) {
 		item('Обновить', () => wc.reload());
 		sep();
 		item('Найти на странице', () => openFind());
+		if (reader.active()) item('Остановить чтение вслух', () => reader.stop());
+		else item('Прочитать страницу вслух', () => reader.readPage(wc, 'page'));
 	}
 	const pageUrl = wc.getURL();
 	const here = { url: pageUrl, title: tab.title, tabId: tab.id };
@@ -3714,6 +3724,10 @@ function runCustom(id) {
 ipcMain.on('custom-button', (e, id) => fromToolbar(e) && runCustom(id));
 ipcMain.on('dark-page', (e) => fromToolbar(e) && ACTION_RUN.darkPage());
 ipcMain.on('translate-page', (e) => fromToolbar(e) && ACTION_RUN.translate());
+ipcMain.on('tts:need', (e, sid) => fromToolbar(e) && reader.need(sid));
+ipcMain.on('tts:done', (e, sid) => fromToolbar(e) && reader.done(sid));
+ipcMain.on('tts:pause', (e) => fromToolbar(e) && reader.togglePause());
+ipcMain.on('tts:stop', (e) => fromToolbar(e) && reader.stop());
 ipcMain.on('tab-move', (e, id, to) => fromToolbar(e) && moveTab(id, to));
 
 // ---------- Подсказка у иконки обновления ----------
@@ -5202,5 +5216,6 @@ app.on('before-quit', (e) => {
 	}
 	store.flush();
 	parental.flush();
+	reader.shutdown();
 });
 app.on('window-all-closed', () => app.quit());

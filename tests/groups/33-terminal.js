@@ -99,6 +99,18 @@ module.exports = {
 		await t.sleep(1500);
 		const again = await b.fe(`d.getElementById('live').textContent.includes('Enter')`);
 		t.check('Enter запускает оболочку заново', again === false, again);
+		// Подгонка размера в ResizeObserver не должна менять размер самой области: раньше полоса прокрутки то появлялась, то пропадала,
+		// и при изменении высоты окна выскакивало окно «Ошибка страницы: ResizeObserver loop completed with undelivered notifications»
+		await b.fe(`(w.__roErr = [], w.addEventListener('error', (e) => w.__roErr.push(e.message)), 1)`);
+		const win = b.winId();
+		for (let h = 500; h < 700; h += 7) {
+			b.x('windowsize', win, '900', String(h));
+			await t.sleep(100);
+		}
+		await t.sleep(500);
+		const roErr = await b.fe(`w.__roErr`);
+		const sizeAfter = await b.fe(`d.getElementById('size').textContent`);
+		t.check('изменение высоты окна: размер подгоняется без ошибки ResizeObserver', roErr.length === 0 && /^\d+×\d+$/.test(sizeAfter), { roErr: roErr.slice(0, 3), sizeAfter });
 		t.check('в консоли нет ошибок', b.errors.length === 0, b.errors.slice(0, 5));
 	},
 };
