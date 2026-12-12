@@ -4,7 +4,7 @@
 #name { font-weight: 600; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .grow { flex: 1; }
 #size { color: var(--faint); font-size: 12px; }
-#scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 6px 10px; box-sizing: border-box; font: 14px/1.25 ui-monospace, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace; cursor: text; }
+#scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; padding: 6px 10px; box-sizing: border-box; font: 14px/1.25 ui-monospace, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace; cursor: text; }
 #hist > div, #live > div { white-space: pre; height: 1.25em; }
 #hist.hidden { display: none; }
 .cur { background: var(--t-fg); color: var(--t-bg); }

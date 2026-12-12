@@ -417,6 +417,7 @@ const SETTING_DEFAULTS = {
 	language: 'auto', // язык интерфейса: auto — как в системе, ru, en
 	pageTranslate: false, // переводить каждую открытую страницу через Google Переводчик
 	translateTo: 'auto', // на какой язык: auto — язык интерфейса
+	ttsVoice: 'male', // голос «Прочитать вслух» (tts-engine.js)
 	bmBackupKeep: '10', // сколько последних копий хранить
 	hotkeys: {}, // только изменённые: { действие: 'Ctrl+Shift+X' }, пустая строка — клавиша отключена
 };
@@ -449,6 +450,7 @@ const ENUM_SETTINGS = {
 	bmBackup: ['off', 'day', 'week'],
 	language: ['auto', 'ru', 'en'],
 	translateTo: ['auto', 'ru', 'en', 'uk', 'de', 'fr', 'es', 'it', 'pt', 'pl', 'tr', 'zh-CN', 'ja', 'ko'],
+	ttsVoice: ['male', 'male2', 'female', 'female2'],
 	bmBackupKeep: ['3', '5', '10', '30'], // через сколько минут бездействия хранилище паролей запирается; 0 — никогда
 };
 

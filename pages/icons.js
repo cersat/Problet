@@ -93,6 +93,7 @@
 		bolt: { label: 'Молния', body: '<path d="M13 3L5 13.5h6L10 21l8-10.5h-6z"/>' },
 		play: { label: 'Пуск', body: '<path d="M8 5.5v13l10.5-6.5z"/>' },
 		pause: { label: 'Пауза', body: '<path d="M8.5 5.5v13M15.5 5.5v13"/>' },
+		stopSquare: { label: 'Стоп', body: '<rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/>' },
 		camera: { label: 'Фото', body: '<path d="M4 8.5h3.5L9 6h6l1.5 2.5H20v10.5H4z"/><circle cx="12" cy="13.5" r="3.3"/>' },
 		calendar: { label: 'Календарь', body: '<rect x="4" y="5.5" width="16" height="14.5" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>' },
 		pin: { label: 'Закрепить', body: '<path d="M9 4h6l-1 6 3.5 3.5h-11L10 10z"/><path d="M12 13.5V20"/>' },

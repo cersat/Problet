@@ -50,6 +50,14 @@ if (isToolbar) {
 		updateState: () => ipcRenderer.sendSync('update-get'),
 		darkPage: () => ipcRenderer.send('dark-page'),
 		translatePage: () => ipcRenderer.send('translate-page'),
+		ttsNeed: (sid) => ipcRenderer.send('tts:need', sid),
+		ttsDone: (sid) => ipcRenderer.send('tts:done', sid),
+		ttsPause: () => ipcRenderer.send('tts:pause'),
+		ttsStop: () => ipcRenderer.send('tts:stop'),
+		onTts: (cb) => {
+			ipcRenderer.on('tts:state', (_e, st) => cb('state', st));
+			ipcRenderer.on('tts:audio', (_e, a) => cb('audio', a));
+		},
 		extClick: (id, rect) => ipcRenderer.send('bar:ext', id, rect),
 		onUpdate: (cb) => ipcRenderer.on('update-state', (_e, st) => cb(st)),
 		onDownloadsBusy: (cb) => ipcRenderer.on('downloads-busy', (_e, n) => cb(n)),
