@@ -389,6 +389,377 @@ if (location.protocol !== 'problet:') {
 	} catch (e) { /* без этого сайт просто не увидит ключей доступа */ }
 }
 
+// speechSynthesis для сайтов и внутренних страниц: вместо системных голосов (в Linux их обычно нет) — встроенные голоса Problet.
+// Страница получает стандартные speechSynthesis и SpeechSynthesisUtterance, звук играет сама. Браузер только делит текст и синтезирует куски,
+// мост к нему есть только у этого кода. Код ставится до скриптов страницы; голоса запрашиваются, только когда сайт обратился к речи
+if (!isToolbar) {
+	try {
+		// Мост передаётся аргументом функции, а не через свойство окна: так странице его не найти
+		contextBridge.executeInMainWorld({ args: [{
+			voices: () => ipcRenderer.sendSync('speech:voices'),
+			split: (text) => ipcRenderer.invoke('speech:split', text),
+			synth: (o) => ipcRenderer.invoke('speech:synth', o),
+		}], func: function (bridge) {
+			const AC = window.AudioContext || window.webkitAudioContext;
+			if (!bridge || !AC) return;
+			const ET = EventTarget;
+			const Ev = Event;
+			const addL = ET.prototype.addEventListener;
+			const removeL = ET.prototype.removeEventListener;
+			const dispatch = ET.prototype.dispatchEvent;
+			const apply = Reflect.apply;
+			const later = setTimeout.bind(window);
+			const unlater = clearTimeout.bind(window);
+			const MAX = 32767;
+			const token = Symbol('problet');
+			const illegal = () => new TypeError('Illegal constructor');
+
+			// ---------- Голоса ----------
+			const vdata = new WeakMap();
+			class SpeechSynthesisVoice {
+				constructor(t, d) {
+					if (t !== token) throw illegal();
+					vdata.set(this, d);
+				}
+				get voiceURI() { return vdata.get(this).uri; }
+				get name() { return vdata.get(this).name; }
+				get lang() { return vdata.get(this).lang; }
+				get localService() { return true; }
+				get default() { return vdata.get(this).def; }
+			}
+			let voices = null;
+			let defVoice = 'male';
+			function loadVoices() {
+				if (voices) return voices;
+				let r = null;
+				try {
+					r = bridge.voices();
+				} catch (e) { /* без голосов */ }
+				voices = [];
+				if (!r || !Array.isArray(r.voices)) return voices;
+				defVoice = r.def;
+				// Голоса языка интерфейса — первыми
+				const langs = r.lang === 'en' ? ['en-US', 'ru-RU'] : ['ru-RU', 'en-US'];
+				for (const lang of langs) {
+					for (const v of r.voices) {
+						const ru = lang === 'ru-RU';
+						voices.push(new SpeechSynthesisVoice(token, {
+							id: v.id,
+							lang,
+							uri: 'problet:' + v.id + ':' + lang,
+							name: 'Problet ' + (ru ? v.ru + ' (русский)' : v.en + ' (English)'),
+							def: v.id === r.def && lang === langs[0],
+						}));
+					}
+				}
+				later(() => apply(dispatch, synth, [new Ev('voiceschanged')]), 0);
+				return voices;
+			}
+
+			// Свойства onstart, onend и т.п.: один обработчик на событие, поверх обычных addEventListener
+			const handlers = (proto, names) => {
+				for (const n of names) {
+					const store = new WeakMap();
+					Object.defineProperty(proto, 'on' + n, {
+						configurable: true,
+						enumerable: true,
+						get() {
+							const s = store.get(this);
+							return s ? s.fn : null;
+						},
+						set(fn) {
+							const s = store.get(this);
+							if (s) apply(removeL, this, [n, s.wrap]);
+							store.delete(this);
+							if (typeof fn !== 'function' && (typeof fn !== 'object' || fn === null)) return;
+							const wrap = function (ev) {
+								return typeof fn === 'function' ? apply(fn, this, [ev]) : undefined;
+							};
+							store.set(this, { fn, wrap });
+							apply(addL, this, [n, wrap]);
+							if (n === 'voiceschanged') loadVoices();
+						},
+					});
+				}
+			};
+
+			// ---------- Фраза ----------
+			const udata = new WeakMap();
+			const num = (name, v) => {
+				const n = Number(v);
+				if (!Number.isFinite(n)) throw new TypeError("Failed to set the '" + name + "' property on 'SpeechSynthesisUtterance': The provided float value is non-finite.");
+				return n;
+			};
+			class SpeechSynthesisUtterance extends ET {
+				constructor(text) {
+					super();
+					udata.set(this, { text: text === undefined ? '' : String(text), lang: '', voice: null, volume: 1, rate: 1, pitch: 1 });
+				}
+				get text() { return udata.get(this).text; }
+				set text(v) { udata.get(this).text = String(v); }
+				get lang() { return udata.get(this).lang; }
+				set lang(v) { udata.get(this).lang = String(v); }
+				get voice() { return udata.get(this).voice; }
+				set voice(v) {
+					if (v !== null && v !== undefined && !vdata.has(v)) throw new TypeError("Failed to set the 'voice' property on 'SpeechSynthesisUtterance': The provided value is not of type 'SpeechSynthesisVoice'.");
+					udata.get(this).voice = v || null;
+				}
+				get volume() { return udata.get(this).volume; }
+				set volume(v) { udata.get(this).volume = Math.min(1, Math.max(0, num('volume', v))); }
+				get rate() { return udata.get(this).rate; }
+				set rate(v) { udata.get(this).rate = Math.min(10, Math.max(0.1, num('rate', v))); }
+				get pitch() { return udata.get(this).pitch; }
+				set pitch(v) { udata.get(this).pitch = Math.min(2, Math.max(0, num('pitch', v))); }
+			}
+			handlers(SpeechSynthesisUtterance.prototype, ['start', 'end', 'error', 'pause', 'resume', 'mark', 'boundary']);
+
+			// ---------- События ----------
+			const edata = new WeakMap();
+			class SpeechSynthesisEvent extends Ev {
+				constructor(type, init) {
+					if (arguments.length < 2) throw new TypeError("Failed to construct 'SpeechSynthesisEvent': 2 arguments required, but only " + arguments.length + ' present.');
+					if (!init || !udata.has(init.utterance)) throw new TypeError("Failed to construct 'SpeechSynthesisEvent': Failed to read the 'utterance' property from 'SpeechSynthesisEventInit': Required member is undefined.");
+					super(type, init);
+					edata.set(this, { utterance: init.utterance, charIndex: init.charIndex >>> 0, charLength: init.charLength >>> 0, elapsedTime: Number(init.elapsedTime) || 0, name: init.name === undefined ? '' : String(init.name), error: '' });
+				}
+				get utterance() { return edata.get(this).utterance; }
+				get charIndex() { return edata.get(this).charIndex; }
+				get charLength() { return edata.get(this).charLength; }
+				get elapsedTime() { return edata.get(this).elapsedTime; }
+				get name() { return edata.get(this).name; }
+			}
+			class SpeechSynthesisErrorEvent extends SpeechSynthesisEvent {
+				constructor(type, init) {
+					super(type, init);
+					edata.get(this).error = String(init.error);
+				}
+				get error() { return edata.get(this).error; }
+			}
+
+			// ---------- Очередь и звук ----------
+			let synth = null;
+			const queue = [];
+			let cur = null;
+			let paused = false;
+			let ctx = null;
+			let idle = 0;
+
+			const fire = (u, type, extra = {}) => {
+				const init = { utterance: u, charIndex: 0, charLength: 0, elapsedTime: 0, name: '', ...extra };
+				const ev = type === 'error' ? new SpeechSynthesisErrorEvent(type, init) : new SpeechSynthesisEvent(type, init);
+				apply(dispatch, u, [ev]);
+			};
+			const audio = () => {
+				unlater(idle);
+				if (!ctx) {
+					ctx = new AC();
+					if (paused) ctx.suspend().catch(() => {});
+				}
+				return ctx;
+			};
+			// Звуковое устройство освобождается, когда говорить нечего
+			const release = () => {
+				unlater(idle);
+				idle = later(() => {
+					if (cur || queue.length || !ctx) return;
+					ctx.close().catch(() => {});
+					ctx = null;
+				}, 3000);
+			};
+			const elapsed = (c) => (c.begun && ctx ? Math.max(0, (Math.min(ctx.currentTime, c.playAt) - c.t0) * 1000) : 0);
+
+			// События слов и начала идут по часам звука: на паузе часы стоят, и события ждут
+			function tick(c) {
+				unlater(c.timer);
+				if (cur !== c || !ctx) return;
+				while (c.events.length && c.events[0].t <= ctx.currentTime + 0.005) {
+					const e = c.events.shift();
+					fire(c.u, e.type, { ...e.extra, elapsedTime: Math.max(0, (e.t - c.t0) * 1000) });
+					if (cur !== c) return; // обработчик события мог отменить речь
+				}
+				if (c.events.length && ctx.state === 'running') c.timer = later(() => tick(c), Math.max(0, (c.events[0].t - ctx.currentTime) * 1000));
+			}
+
+			function finish(c, error) {
+				unlater(c.timer);
+				for (const src of c.sources) {
+					src.onended = null;
+					try {
+						src.stop();
+					} catch (e) { /* ещё не запущен */ }
+				}
+				c.sources.clear();
+				if (c.gain) c.gain.disconnect();
+				const time = elapsed(c);
+				cur = null;
+				if (error) {
+					later(() => fire(c.u, 'error', { error, elapsedTime: time }), 0);
+				} else {
+					// Слова, которые ещё не успели объявить, объявляются до конца фразы
+					for (const e of c.events) fire(c.u, e.type, { ...e.extra, elapsedTime: Math.max(0, (e.t - c.t0) * 1000) });
+					fire(c.u, 'end', { charIndex: c.text.length, elapsedTime: time });
+				}
+				pump();
+				if (!cur && !queue.length) release();
+			}
+
+			function play(c, chunk, r) {
+				const ac = audio();
+				if (!c.gain) {
+					c.gain = ac.createGain();
+					c.gain.gain.value = c.volume;
+					c.gain.connect(ac.destination);
+				}
+				const buf = ac.createBuffer(1, Math.max(1, r.pcm.length), r.rate);
+				const ch = buf.getChannelData(0);
+				for (let i = 0; i < r.pcm.length; i++) ch[i] = r.pcm[i] / 32768;
+				const src = ac.createBufferSource();
+				src.buffer = buf;
+				src.connect(c.gain);
+				const at = Math.max(c.playAt, ac.currentTime + 0.03);
+				src.start(at);
+				c.playAt = at + buf.duration;
+				c.sources.add(src);
+				if (!c.begun) {
+					c.begun = true;
+					c.t0 = at;
+					c.events.push({ t: at, type: 'start', extra: {} });
+				}
+				for (const w of r.words || []) c.events.push({ t: at + w.ms / 1000, type: 'boundary', extra: { name: 'word', charIndex: chunk.at + w.at, charLength: w.len } });
+				src.onended = () => {
+					c.sources.delete(src);
+					if (cur !== c) return;
+					more(c);
+				};
+				tick(c);
+			}
+
+			// Синтезируется не больше двух кусков вперёд: длинный текст не грузит браузер целиком, а между кусками нет пауз
+			function more(c) {
+				if (cur !== c || c.busy) return;
+				if (c.next >= c.chunks.length) {
+					if (!c.sources.size) finish(c);
+					return;
+				}
+				if (c.sources.size >= 2) return;
+				const chunk = c.chunks[c.next++];
+				c.busy = true;
+				bridge.synth({ text: c.text.substr(chunk.at, chunk.len), voice: c.voice, lang: c.lang, rate: c.rate, pitch: c.pitch }).then((r) => {
+					c.busy = false;
+					if (cur !== c) return;
+					play(c, chunk, r);
+					more(c);
+				}, () => {
+					c.busy = false;
+					if (cur === c) finish(c, 'synthesis-failed');
+				});
+			}
+
+			function pump() {
+				if (cur || paused || !queue.length) return;
+				const u = queue.shift();
+				const d = udata.get(u);
+				loadVoices();
+				const v = d.voice ? vdata.get(d.voice) : null;
+				const lang = v ? v.lang : d.lang;
+				const c = {
+					u,
+					text: d.text,
+					voice: v ? v.id : defVoice,
+					lang: /^ru/i.test(lang) ? 'ru' : /^en/i.test(lang) ? 'en-us' : '', // язык не задан — по буквам каждого куска
+					rate: d.rate,
+					pitch: d.pitch,
+					volume: d.volume,
+					chunks: null,
+					next: 0,
+					busy: true,
+					sources: new Set(),
+					events: [],
+					begun: false,
+					t0: 0,
+					playAt: 0,
+					timer: 0,
+					gain: null,
+				};
+				cur = c;
+				if (c.text.length > MAX) {
+					finish(c, 'text-too-long');
+					return;
+				}
+				bridge.split(c.text).then((chunks) => {
+					c.busy = false;
+					if (cur !== c) return;
+					c.chunks = chunks;
+					if (!chunks.length) {
+						// Нечего произносить: фраза сразу начинается и заканчивается
+						fire(u, 'start');
+						if (cur === c) finish(c);
+						return;
+					}
+					more(c);
+				}, () => {
+					c.busy = false;
+					if (cur === c) finish(c, 'synthesis-failed');
+				});
+			}
+
+			// ---------- speechSynthesis ----------
+			class SpeechSynthesis extends ET {
+				constructor(t) {
+					if (t !== token) throw illegal();
+					super();
+				}
+				get pending() { return queue.length > 0; }
+				get speaking() { return !!cur; }
+				get paused() { return paused; }
+				getVoices() { return loadVoices().slice(); }
+				speak(u) {
+					if (!udata.has(u)) throw new TypeError("Failed to execute 'speak' on 'SpeechSynthesis': parameter 1 is not of type 'SpeechSynthesisUtterance'.");
+					queue.push(u);
+					pump();
+				}
+				cancel() {
+					for (const u of queue.splice(0)) later(() => fire(u, 'error', { error: 'canceled' }), 0);
+					if (cur) finish(cur, 'interrupted');
+				}
+				pause() {
+					if (paused) return;
+					paused = true;
+					if (ctx) ctx.suspend().catch(() => {});
+					const c = cur;
+					if (c) {
+						unlater(c.timer);
+						if (c.begun) later(() => fire(c.u, 'pause', { elapsedTime: elapsed(c) }), 0);
+					}
+				}
+				resume() {
+					if (!paused) return;
+					paused = false;
+					const c = cur;
+					if (ctx) ctx.resume().then(() => c && tick(c), () => {});
+					if (c && c.begun) later(() => fire(c.u, 'resume', { elapsedTime: elapsed(c) }), 0);
+					pump();
+				}
+				addEventListener(type, ...rest) {
+					if (type === 'voiceschanged') loadVoices();
+					return apply(addL, this, [type, ...rest]);
+				}
+			}
+			handlers(SpeechSynthesis.prototype, ['voiceschanged']);
+			synth = new SpeechSynthesis(token);
+
+			try {
+				Object.defineProperty(window, 'speechSynthesis', { get: () => synth, set: undefined, configurable: true, enumerable: true });
+			} catch (e) { /* остаётся системный */ }
+			for (const [name, value] of Object.entries({ SpeechSynthesis, SpeechSynthesisUtterance, SpeechSynthesisVoice, SpeechSynthesisEvent, SpeechSynthesisErrorEvent })) {
+				try {
+					Object.defineProperty(window, name, { value, configurable: true, writable: true, enumerable: false });
+				} catch (e) { /* остаётся системный */ }
+			}
+		} });
+	} catch (e) { /* без этого сайты говорят системными голосами */ }
+}
+
 // ---------- Аддоны Problet ----------
 
 // Фон аддона и его страницы (окошко кнопки, настройки) получают объект problet. Всё опасное проверяет и спрашивает главный процесс

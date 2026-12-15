@@ -19,6 +19,7 @@ const addons = require('./addons');
 const accel = require('./pages/accel');
 const pageTranslate = require('./pagetranslate');
 const tts = require('./tts');
+const ttsEngine = require('./tts-engine');
 const vault = require('./vault');
 const passcsv = require('./passcsv');
 const calcEngine = require('./calcengine');
@@ -3724,6 +3725,18 @@ function runCustom(id) {
 ipcMain.on('custom-button', (e, id) => fromToolbar(e) && runCustom(id));
 ipcMain.on('dark-page', (e) => fromToolbar(e) && ACTION_RUN.darkPage());
 ipcMain.on('translate-page', (e) => fromToolbar(e) && ACTION_RUN.translate());
+// speechSynthesis для сайтов (preload-page.js): страница сама играет звук, браузер только делит текст и синтезирует куски голосами Problet
+const SPEECH_MAX = 32767; // как у Chromium: текст длиннее — ошибка text-too-long
+ipcMain.on('speech:voices', (e) => {
+	e.returnValue = { voices: ttsEngine.VOICES.map((v) => ({ id: v.id, ru: v.label, en: v.labelEn })), def: ttsEngine.voiceOf(settings().ttsVoice).id, lang: curLang() === 'en' ? 'en' : 'ru' };
+});
+ipcMain.handle('speech:split', (_e, text) => (typeof text === 'string' && text.length <= SPEECH_MAX ? ttsEngine.splitAt(text) : []));
+ipcMain.handle('speech:synth', async (_e, o) => {
+	if (!o || typeof o.text !== 'string' || o.text.length > ttsEngine.CHUNK * 2) throw new Error('bad text');
+	const lang = o.lang === 'ru' || o.lang === 'en-us' ? o.lang : ttsEngine.langOf(o.text); // язык не задан — по буквам куска
+	const r = await ttsEngine.synth({ text: o.text, lang }, ttsEngine.voiceOf(o.voice).id, { rate: Number(o.rate), pitch: Number(o.pitch) });
+	return { pcm: r.pcm, rate: r.rate, words: r.words };
+});
 ipcMain.on('tts:need', (e, sid) => fromToolbar(e) && reader.need(sid));
 ipcMain.on('tts:done', (e, sid) => fromToolbar(e) && reader.done(sid));
 ipcMain.on('tts:pause', (e) => fromToolbar(e) && reader.togglePause());
