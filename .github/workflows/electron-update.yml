@@ -1,0 +1,93 @@
+name: Обновление Electron
+
+# Каждый день в 11:00 по Тбилиси (07:00 UTC) проверяет npm на новую стабильную версию Electron, включая мажорные.
+# Если она есть: поднимает Electron и версию Problet (+0.0.1), гоняет smoke и все тесты, коммитит в main и запускает сборку.
+# Если тесты упали — коммита нет, а этот запуск будет красным.
+on:
+  schedule:
+    - cron: '0 7 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: electron-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: Проверка и подъём Electron
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Есть ли новая стабильная версия
+        id: ver
+        run: |
+          cur=$(node -p "require('./package-lock.json').packages['node_modules/electron'].version")
+          # Только стабильные x.y.z, без beta/alpha/nightly; берём самую большую
+          latest=$(npm view electron versions --json | node -e "
+          	const v = JSON.parse(require('fs').readFileSync(0, 'utf8')).filter((s) => /^\d+\.\d+\.\d+$/.test(s));
+          	const n = (s) => s.split('.').map(Number);
+          	v.sort((a, b) => { const x = n(a), y = n(b); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; });
+          	console.log(v[v.length - 1]);
+          ")
+          newer=$(node -e "
+          	const n = (s) => s.split('.').map(Number);
+          	const [a, b] = [n('$cur'), n('$latest')];
+          	console.log(b[0] - a[0] || b[1] - a[1] || b[2] - a[2]);
+          ")
+          echo "сейчас $cur, в npm $latest"
+          if [ "$newer" -gt 0 ]; then echo "update=true" >> "$GITHUB_OUTPUT"; else echo "update=false" >> "$GITHUB_OUTPUT"; fi
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+
+      - name: Подъём Electron и версии Problet
+        if: steps.ver.outputs.update == 'true'
+        id: bump
+        run: |
+          npm install -D "electron@^${{ steps.ver.outputs.latest }}"
+          npm version patch --no-git-tag-version
+          echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+          npm ci
+          for f in *.js pages/*.js; do node --check "$f"; done
+
+      - name: Пакеты для тестов (Xvfb и оконный менеджер)
+        if: steps.ver.outputs.update == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xdotool openbox x11-utils
+
+      - name: Smoke
+        if: steps.ver.outputs.update == 'true'
+        env:
+          LANG: C.UTF-8
+        run: xvfb-run -a node tools/smoke.js
+
+      - name: Все тесты
+        if: steps.ver.outputs.update == 'true'
+        env:
+          LANG: C.UTF-8
+        run: node tests/run.js --yes
+
+      - name: Коммит в main
+        if: steps.ver.outputs.update == 'true'
+        run: |
+          git config user.name cersat
+          git config user.email kotik22157749@gmail.com
+          git add package.json package-lock.json
+          git commit -m "${{ steps.bump.outputs.version }}: Electron ${{ steps.ver.outputs.latest }}"
+          git push origin HEAD:main
+
+      # Пуш токеном Actions не запускает другие workflow, поэтому сборку запускаем сами
+      - name: Запуск сборки
+        if: steps.ver.outputs.update == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run build.yml --ref main
