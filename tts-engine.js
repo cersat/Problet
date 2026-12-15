@@ -7,10 +7,10 @@ const { Worker } = require('worker_threads');
 
 // Голос = вариант eSpeak поверх языка куска текста (ru или en-us)
 const VOICES = [
-	{ id: 'male', label: 'Мужской', variant: 'm1' },
-	{ id: 'male2', label: 'Мужской 2', variant: 'm3' },
-	{ id: 'female', label: 'Женский', variant: 'f2' },
-	{ id: 'female2', label: 'Женский 2', variant: 'f4' },
+	{ id: 'male', label: 'Мужской', labelEn: 'Male', variant: 'm1' },
+	{ id: 'male2', label: 'Мужской 2', labelEn: 'Male 2', variant: 'm3' },
+	{ id: 'female', label: 'Женский', labelEn: 'Female', variant: 'f2' },
+	{ id: 'female2', label: 'Женский 2', labelEn: 'Female 2', variant: 'f4' },
 ];
 const voiceOf = (id) => VOICES.find((v) => v.id === id) || VOICES[0];
 
@@ -54,6 +54,43 @@ function split(text) {
 	return out.map((t) => ({ text: t, lang: langOf(t) }));
 }
 
+// Разбиение для speechSynthesis: куски — отрезки исходного текста со своим началом, чтобы позиции слов (boundary) совпадали с текстом сайта
+function splitAt(text) {
+	const src = String(text || '');
+	const out = [];
+	let start = -1;
+	let end = 0;
+	const push = () => {
+		if (start >= 0 && /[\p{L}\p{N}]/u.test(src.slice(start, end))) out.push({ at: start, len: end - start });
+		start = -1;
+	};
+	const re = /[^.!?…\n]+[.!?…]*[ \t]*|\n+/g;
+	let m;
+	while ((m = re.exec(src))) {
+		if (/^\n+$/.test(m[0])) {
+			push();
+			continue;
+		}
+		let at = m.index;
+		let len = m[0].length;
+		while (len > CHUNK) {
+			let cut = src.lastIndexOf(' ', at + CHUNK) - at;
+			if (cut < CHUNK / 2) cut = CHUNK;
+			push();
+			start = at;
+			end = at + cut;
+			push();
+			at += cut;
+			len -= cut;
+		}
+		if (start >= 0 && at + len - start > CHUNK) push();
+		if (start < 0) start = at;
+		end = at + len;
+	}
+	push();
+	return out;
+}
+
 function moduleUrl() {
 	// В собранном браузере движок распакован рядом с app.asar (asarUnpack), чтобы поток читал его как обычные файлы
 	const file = require.resolve('@echogarden/espeak-ng-emscripten/espeak-ng.js').replace(/app\.asar([\\/])/, 'app.asar.unpacked$1');
@@ -79,7 +116,7 @@ function getThread() {
 		if (!w) return;
 		waiting.delete(m.id);
 		if (m.error) w.reject(new Error(m.error));
-		else w.resolve({ pcm: m.pcm, rate: m.rate });
+		else w.resolve({ pcm: m.pcm, rate: m.rate, words: m.words || [] });
 		armIdle();
 	});
 	const dead = (err) => {
@@ -99,13 +136,21 @@ function armIdle() {
 	if (idleTimer.unref) idleTimer.unref();
 }
 
-// Кусок текста -> { pcm: Int16Array (моно), rate }
-function synth(chunk, voiceId) {
+// Скорость и высота голоса eSpeak: обычные 175 слов в минуту и 50
+const RATE = 175;
+const PITCH = 50;
+const clamp = (v, lo, hi, def) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : def);
+
+// Кусок текста -> { pcm: Int16Array (моно), rate, words: [{ at, len, ms }] }.
+// opts.rate и opts.pitch — как у speechSynthesis: 1 — обычные; at и len слов — позиции в тексте куска
+function synth(chunk, voiceId, opts = {}) {
 	clearTimeout(idleTimer);
 	const id = nextId++;
+	const rate = Math.round(RATE * clamp(Number(opts.rate), 0.1, 10, 1));
+	const pitch = Math.round(PITCH * clamp(Number(opts.pitch), 0, 2, 1));
 	return new Promise((resolve, reject) => {
 		waiting.set(id, { resolve, reject });
-		getThread().postMessage({ id, text: chunk.text, voice: chunk.lang + '+' + voiceOf(voiceId).variant });
+		getThread().postMessage({ id, text: chunk.text, voice: chunk.lang + '+' + voiceOf(voiceId).variant, rate: clamp(rate, 80, 450, RATE), pitch: clamp(pitch, 0, 99, PITCH) });
 	});
 }
 
@@ -114,4 +159,4 @@ function shutdown() {
 	if (thread) thread.terminate();
 }
 
-module.exports = { VOICES, voiceOf, split, langOf, synth, shutdown };
+module.exports = { VOICES, voiceOf, split, splitAt, langOf, synth, shutdown, CHUNK };
