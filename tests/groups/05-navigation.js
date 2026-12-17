@@ -129,9 +129,12 @@ module.exports = {
 		await t.sleep(900);
 		t.check('Esc выводит страницу из полного экрана', (await pf.ev('!!document.fullscreenElement')) === false);
 		await full();
+		// На медленной машине (раннер GitHub) окно ещё доводит переход в полный экран, поэтому даём ему устояться и ждём выхода до 4 с, а не ровно 900 мс
+		await t.sleep(600);
 		bf.x('key', 'F11');
-		await t.sleep(900);
-		t.check('F11 выводит страницу из полного экрана', (await pf.ev('!!document.fullscreenElement')) === false);
+		const outF11 = await t.waitFor(async () => (await pf.ev('!!document.fullscreenElement')) === false, 4000);
+		t.check('F11 выводит страницу из полного экрана', outF11 === true);
+		await t.sleep(900); // окно возвращается из полного экрана вслед за страницей
 		// Сама по себе F11 разворачивает окно на весь экран и возвращает обратно
 		const wide = () => bf.tb.ev(`outerWidth >= screen.width && outerHeight >= screen.height`);
 		const before = await wide();

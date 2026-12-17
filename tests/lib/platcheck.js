@@ -3,12 +3,13 @@
 const path = require('path');
 const fs = require('fs');
 const plat = process.argv[2];
+// Временную папку берём до подмены системы: на win32 os.tmpdir() читает TEMP/TMP, которых на Linux-раннере GitHub нет
+const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'platcheck-'));
 Object.defineProperty(process, 'platform', { value: plat });
 const Module = require('module');
 const orig = Module._load;
 const noop = () => {};
 const handler = { get: (t, k) => (k in t ? t[k] : new Proxy(function () {}, handler)), apply: () => new Proxy(function () {}, handler), construct: () => new Proxy({}, handler) };
-const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'platcheck-'));
 const stub = new Proxy({
 	app: new Proxy({ isPackaged: true, getPath: () => tmp, getVersion: () => '0.0.0', getLocale: () => 'ru', isReady: () => false, whenReady: () => new Promise(noop), on: noop, getName: () => 'Problet' }, handler),
 	ipcMain: { on: noop, handle: noop, removeHandler: noop },
