@@ -23,7 +23,7 @@ async function ghFetch(route) {
 	const headers = { Accept: 'application/vnd.github+json', 'User-Agent': 'problet-tests' };
 	if (process.env.GH_TOKEN) headers.Authorization = 'Bearer ' + process.env.GH_TOKEN;
 	const res = await fetch('https://api.github.com/' + route, { headers });
-	if (!res.ok) throw new Error('GitHub ответил ' + res.status);
+	if (!res.ok) throw new Error('GitHub ответил ' + res.status + (process.env.GH_TOKEN ? '' : ' (без токена: на раннере GitHub нужен GH_TOKEN, анонимный лимит общий на IP)'));
 	return res.json();
 }
 
@@ -68,9 +68,10 @@ module.exports = {
 		// Открытые issue и pull request
 		for (const repo of [MAIN, ADDONS]) {
 			let list = null;
-			try { list = await ghFetch('repos/' + repo + '/issues?state=open&per_page=100'); } catch (e) { /* нет сети */ }
+			let why = 'нет ответа GitHub';
+			try { list = await ghFetch('repos/' + repo + '/issues?state=open&per_page=100'); } catch (e) { why = e.message; }
 			if (!list) {
-				t.check('не удалось проверить issue в ' + repo, false, 'нет ответа GitHub');
+				t.check('не удалось проверить issue в ' + repo, false, why);
 				continue;
 			}
 			const issues = list.filter((x) => !x.pull_request);
@@ -101,9 +102,10 @@ module.exports = {
 
 		// Последняя завершённая сборка на main не красная
 		let runs = null;
-		try { runs = await ghFetch('repos/' + MAIN + '/actions/runs?branch=main&status=completed&per_page=5'); } catch (e) { /* нет сети */ }
+		let why = 'нет ответа GitHub';
+		try { runs = await ghFetch('repos/' + MAIN + '/actions/runs?branch=main&status=completed&per_page=5'); } catch (e) { why = e.message; }
 		if (!runs || !runs.workflow_runs) {
-			t.check('не удалось проверить последнюю сборку', false, 'нет ответа GitHub');
+			t.check('не удалось проверить последнюю сборку', false, why);
 		} else {
 			const last = runs.workflow_runs.find((r) => r.name === 'Сборка');
 			t.check('последняя завершённая сборка на main зелёная', !last || last.conclusion === 'success', last && { run: last.id, conclusion: last.conclusion, sha: String(last.head_sha).slice(0, 7) });

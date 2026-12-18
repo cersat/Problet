@@ -20,6 +20,7 @@ jobs:
     permissions:
       contents: write
       actions: write
+      issues: read
     steps:
       - uses: actions/checkout@v7
         with:
@@ -74,6 +75,8 @@ jobs:
         if: steps.ver.outputs.update == 'true'
         env:
           LANG: C.UTF-8
+          # Группа 20 смотрит issue и сборки через API GitHub; без токена раннер упирается в анонимный лимит
+          GH_TOKEN: ${{ github.token }}
         run: node tests/run.js --yes
 
       - name: Коммит в main

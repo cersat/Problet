@@ -123,6 +123,10 @@ module.exports = {
 			await t.sleep(900);
 			return pf.ev('!!document.fullscreenElement');
 		};
+		// F11 — через ввод Chromium, а не xdotool: на Ubuntu 26.04 (раннер GitHub) xdotool из-за новой раскладки xkb жмёт Alt+F11, и до горячей клавиши доходит не F11
+		const f11 = async () => {
+			for (const type of ['rawKeyDown', 'keyUp']) await pf.send('Input.dispatchKeyEvent', { type, key: 'F11', code: 'F11', windowsVirtualKeyCode: 122, nativeVirtualKeyCode: 122 });
+		};
 		await bf.activate();
 		t.check('страница входит в полный экран', (await full()) === true);
 		bf.x('key', 'Escape');
@@ -131,18 +135,17 @@ module.exports = {
 		await full();
 		// На медленной машине (раннер GitHub) окно ещё доводит переход в полный экран, поэтому даём ему устояться и ждём выхода до 4 с, а не ровно 900 мс
 		await t.sleep(600);
-		bf.x('key', 'F11');
+		await f11();
 		const outF11 = await t.waitFor(async () => (await pf.ev('!!document.fullscreenElement')) === false, 4000);
 		t.check('F11 выводит страницу из полного экрана', outF11 === true);
 		await t.sleep(900); // окно возвращается из полного экрана вслед за страницей
 		// Сама по себе F11 разворачивает окно на весь экран и возвращает обратно
 		const wide = () => bf.tb.ev(`outerWidth >= screen.width && outerHeight >= screen.height`);
 		const before = await wide();
-		bf.x('key', 'F11');
-		await t.sleep(1200);
-		const during = await wide();
-		bf.x('key', 'F11');
-		await t.sleep(1200);
+		await f11();
+		const during = await t.waitFor(wide, 4000);
+		await f11();
+		await t.waitFor(async () => (await wide()) === before, 4000);
 		t.check('F11 включает и выключает полный экран окна', during === true && (await wide()) === before, [before, during]);
 		await bf.quit();
 	},
