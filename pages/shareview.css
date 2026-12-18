@@ -1,0 +1,13 @@
+body.shareview { display: flex; flex-direction: column; height: 100vh; overflow: hidden; background: var(--bg); }
+.shareview header { display: flex; align-items: center; gap: 10px; padding: 6px 12px; min-height: 34px; border-bottom: 1px solid var(--border); background: var(--surface); font-size: 13px; min-width: 0; }
+.shareview header b { flex: none; color: var(--text-strong); }
+.shareview .ptitle { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); }
+.shareview .mode { flex: none; padding: 2px 8px; border-radius: 10px; background: var(--control); color: var(--muted); font-size: 12px; }
+.shareview .mode.edit { background: var(--accent); color: var(--on-accent); }
+.shareview .people { display: flex; gap: 4px; flex: none; }
+.shareview .people span { padding: 1px 7px; border-radius: 9px; color: #fff; font-size: 11px; font-weight: 600; max-width: 120px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.shareview main { flex: 1; position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; outline: none; }
+.shareview main img { display: block; user-select: none; -webkit-user-drag: none; box-shadow: 0 0 0 1px var(--border); }
+.shareview main.edit img { cursor: default; }
+.shareview .msg { margin: 0; padding: 0 20px; text-align: center; color: var(--muted); font-size: 14px; }
+.shareview [hidden] { display: none !important; }

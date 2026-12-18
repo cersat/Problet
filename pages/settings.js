@@ -37,7 +37,8 @@ function showCustom(on) {
 }
 
 async function load() {
-	const { settings, safeMode, engines, accents, searchCount, version, arrowSets, themes: th, defaultKeywords: dk } = await problet.getSettings();
+	const { settings, safeMode, engines, accents, searchCount, version, arrowSets, themes: th, defaultKeywords: dk, eggDay } = await problet.getSettings();
+	if (!eggDay && $('eggs-row')) $('eggs-row').remove(); // выключатель пасхалок есть только 1 апреля, 31 декабря и 1 января
 	$('safe-banner').classList.toggle('hidden', !safeMode);
 	defaultKeywords = dk;
 	arrows = arrowSets;
@@ -45,6 +46,7 @@ async function load() {
 	accentSet = accents;
 	fillSelect($('bg-tint'), Object.entries(th.tints));
 	fillSelect($('contrast'), Object.entries(th.contrasts));
+	fillSelect($('icon-weight'), Object.entries(th.iconWeights));
 	fillSelect($('ui-scale'), th.scales.map((n) => [String(n), n + '%']));
 	$('ui-scale').value = String(settings.uiScale);
 	$('app-version').textContent = version;
@@ -144,7 +146,7 @@ function presetCard(p, own) {
 	const name = document.createElement('b');
 	name.textContent = p.name;
 	const info = document.createElement('small');
-	info.textContent = [t.darkTheme ? 'тёмная' : 'светлая', themes.tints[t.bgTint].split(' ')[0].toLowerCase(), t.contrast === 'high' ? 'контрастная' : '', t.uiScale !== 100 ? t.uiScale + '%' : ''].filter(Boolean).join(', ');
+	info.textContent = [t.darkTheme ? 'тёмная' : 'светлая', themes.tints[t.bgTint].split(' ')[0].toLowerCase(), t.contrast === 'high' ? 'контрастная' : '', t.uiScale !== 100 ? t.uiScale + '%' : '', { thin: 'тонкие иконки', thick: 'толстые иконки' }[t.iconWeight] || ''].filter(Boolean).join(', ');
 	card.append(look, name, info);
 	const apply = () => applyTheme({ ...t }, 'Набор «' + p.name + '» применён');
 	card.addEventListener('click', apply);
@@ -218,14 +220,14 @@ function applyTheme(patch, message) {
 
 let current = {};
 let arrows = {};
-let themes = { presets: [], tints: {}, contrasts: {}, scales: [], keys: [], palettes: {} };
+let themes = { presets: [], tints: {}, contrasts: {}, scales: [], iconWeights: {}, keys: [], palettes: {} };
 let accentSet = [];
 let defaultKeywords = [];
 
 // ---------- Панели и кнопки ----------
 
 const PANEL_NAMES = { tabs: 'Панель вкладок', toolbar: 'Панель инструментов', bmbar: 'Панель закладок', extra: 'Четвёртая панель', side: 'Боковая панель', page: 'Окно вкладки' };
-const BTN_NAMES = { flex: 'Переменный промежуток', gap: 'Промежуток', text: 'Текст', icon: 'Значок', clock: 'Часы', date: 'Дата', spaces: 'Пространства', newtab: 'Новая вкладка', winctl: 'Кнопки окна (свернуть, развернуть, закрыть)', back: 'Назад', forward: 'Вперёд', reload: 'Обновить страницу', update: 'Значок обновления', darkpage: 'Тёмная тема страницы', translate: 'Перевод страницы', chars: 'Таблица символов', bookmarks: 'Закладки', passwords: 'Пароли', notepad: 'Блокнот', history: 'История поиска', downloads: 'Загрузки', settings: 'Настройки' };
+const BTN_NAMES = { flex: 'Переменный промежуток', gap: 'Промежуток', text: 'Текст', icon: 'Значок', clock: 'Часы', date: 'Дата', spaces: 'Пространства', newtab: 'Новая вкладка', winctl: 'Кнопки окна (свернуть, развернуть, закрыть)', winclose: 'Закрыть окно', back: 'Назад', forward: 'Вперёд', reload: 'Обновить страницу', update: 'Значок обновления', darkpage: 'Тёмная тема страницы', translate: 'Перевод страницы', chars: 'Таблица символов', bookmarks: 'Закладки', passwords: 'Пароли', notepad: 'Блокнот', calc: 'Калькулятор', qr: 'QR-код страницы', share: 'Problet Share', webpanels: 'Веб-панели', history: 'История поиска', downloads: 'Загрузки', settings: 'Настройки' };
 // Что делает кнопка: показывается в меню добавления. single — на окно одна
 const BTN_INFO = {
 	back: 'Возвращает на предыдущую страницу вкладки',
@@ -234,6 +236,7 @@ const BTN_INFO = {
 	newtab: 'Открывает новую вкладку; правая кнопка — вкладка инкогнито',
 	spaces: 'Название текущего пространства; по нажатию открывается список пространств. На окно одна',
 	winctl: 'Свернуть, развернуть и закрыть окно. Вид, порядок и размер настраиваются. На окно одна',
+	winclose: 'Закрывает окно браузера. Можно ставить сколько угодно раз',
 	update: 'Появляется, когда для браузера есть новая версия. На окно одна',
 	translate: 'Переводит страницу на язык интерфейса',
 	darkpage: 'Включает тёмную тему на открытой странице',
@@ -243,6 +246,10 @@ const BTN_INFO = {
 	bookmarks: 'Открывает страницу закладок',
 	passwords: 'Открывает менеджер паролей',
 	notepad: 'Открывает блокнот',
+	calc: 'Открывает калькулятор',
+	qr: 'Показывает QR-код адреса открытой страницы, чтобы открыть её на телефоне',
+	share: 'Показывает открытую вкладку другим людям: приглашённым и/или по ссылке. Здесь же приглашения тебе',
+	webpanels: 'Список веб-панелей: сайт в узкой панели рядом со страницей. Отсюда же добавляется текущая страница',
 	history: 'Открывает историю',
 	downloads: 'Открывает загрузки; может подсвечиваться и показывать число идущих загрузок',
 	settings: 'Открывает настройки',
@@ -252,7 +259,8 @@ const BTN_INFO = {
 	icon: 'Значок svg без действия при нажатии. Рисуется в редакторе или берётся из файла',
 };
 const BTN_SINGLE = ['spaces', 'winctl', 'update'];
-const BTN_MULTI = ['back', 'forward', 'reload', 'newtab', 'translate', 'darkpage', 'clock', 'date', 'chars', 'bookmarks', 'passwords', 'notepad', 'history', 'downloads', 'settings', 'flex', 'gap', 'text', 'icon'];
+const BTN_MULTI = ['back', 'forward', 'reload', 'newtab', 'translate', 'darkpage', 'clock', 'date', 'chars', 'bookmarks', 'passwords', 'notepad', 'calc', 'qr', 'share', 'webpanels', 'history', 'downloads', 'settings', 'flex', 'gap', 'text', 'icon', 'winclose'];
+const BTN_UNLIMITED = ['winclose']; // без предела копий
 const BTN_OWN_OPTIONS = ['clock', 'date', 'text', 'icon']; // у этих настройки у каждой копии свои, у остальных общие
 const btnType = (id) => id.split('~')[0];
 const MAIN_NAMES = { 'm:tabs': 'Вкладки', 'm:address': 'Адресная строка', 'm:bookmarks': 'Закладки' };
@@ -689,7 +697,7 @@ let cbPanel = ''; // на какую панель встанет новая св
 function freeId(type) {
 	const used = new Set(allIds());
 	if (!used.has(type)) return type;
-	for (let n = 2; n < 100; n++) if (!used.has(type + '~' + n)) return type + '~' + n;
+	for (let n = 2; n < 100 || BTN_UNLIMITED.includes(type); n++) if (!used.has(type + '~' + n)) return type + '~' + n;
 	return '';
 }
 function previewOf(type) {
@@ -699,7 +707,7 @@ function previewOf(type) {
 	const time = () => new Date().toLocaleTimeString(probletLocale(), { hour: '2-digit', minute: '2-digit' });
 	const set = (html) => { box.innerHTML = html; };
 	const text = (t) => { box.textContent = t; box.classList.add('txt'); };
-	const names = { newtab: 'plus', reload: 'reload', translate: 'translate', darkpage: 'darkpage', chars: 'chars', bookmarks: 'bookmarks', passwords: 'passwords', notepad: 'notepad', history: 'history', downloads: 'downloads', settings: 'settings', update: 'update' };
+	const names = { newtab: 'plus', reload: 'reload', translate: 'translate', darkpage: 'darkpage', chars: 'chars', bookmarks: 'bookmarks', passwords: 'passwords', notepad: 'notepad', calc: 'calc', qr: 'qr', share: 'share', webpanels: 'webpanel', history: 'history', downloads: 'downloads', settings: 'settings', update: 'update' };
 	if (names[type]) set(PROBLET_ICONS.icon(names[type], { size: 20 }));
 	else if (type === 'back') set(arrow('back'));
 	else if (type === 'forward') set(arrow('forward'));
@@ -710,6 +718,7 @@ function previewOf(type) {
 	else if (type === 'icon') set(BLANK_ICON);
 	else if (type === 'gap') set('<svg viewBox="0 0 40 20" width="40" height="20" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="3 3"><rect x="9" y="2" width="22" height="16" rx="4"/></svg>');
 	else if (type === 'flex') set('<svg viewBox="0 0 56 20" width="56" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10h50M8 5l-5 5 5 5M48 5l5 5-5 5"/></svg>');
+	else if (type === 'winclose') set('<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg>');
 	else if (type === 'winctl') set('<svg viewBox="0 0 64 16" width="64" height="16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M6 8h8"/><rect x="26" y="3" width="9" height="9"/><path d="M49 3l9 9M58 3l-9 9"/></svg>');
 	return box;
 }
@@ -1071,6 +1080,299 @@ async function loadExtensions() {
 	}
 }
 
+// ---------- Веб-приложения ----------
+
+async function loadWebApps() {
+	const list = await problet.webappsList();
+	const box = $('webapp-list');
+	box.textContent = '';
+	$('webapp-empty').classList.toggle('hidden', list.length > 0);
+	$('webapp-tools').classList.toggle('hidden', list.length === 0);
+	for (const a of list) {
+		const row = document.createElement('div');
+		row.className = 'data-row webapp';
+		const what = document.createElement('div');
+		what.className = 'what';
+		const name = document.createElement('input');
+		name.type = 'text';
+		name.value = a.name;
+		name.maxLength = 60;
+		name.title = 'Название приложения: так называются окно и ярлык';
+		name.setAttribute('translate', 'no');
+		name.addEventListener('change', () => run(async () => {
+			if (!name.value.trim()) {
+				name.value = a.name;
+				return;
+			}
+			await problet.webappRename(a.id, name.value.trim());
+			say('Приложение переименовано');
+		}));
+		const sub = document.createElement('span');
+		sub.textContent = a.url;
+		sub.setAttribute('translate', 'no');
+		what.append(name, sub);
+		if (!a.shortcuts) {
+			const warn = document.createElement('span');
+			warn.textContent = 'Ярлыка в системе нет';
+			what.append(warn);
+		}
+		const acts = document.createElement('div');
+		acts.className = 'acts';
+		const open = document.createElement('button');
+		open.textContent = 'Открыть';
+		open.addEventListener('click', () => run(() => problet.webappOpen(a.id)));
+		const del = document.createElement('button');
+		del.className = 'danger';
+		del.textContent = 'Удалить';
+		del.title = 'Закрыть окно приложения и убрать его ярлыки. Данные сайта (вход, настройки) остаются в Problet';
+		del.addEventListener('click', () => run(async () => {
+			await problet.webappRemove(a.id);
+			say('Приложение «' + a.name + '» удалено');
+		}));
+		acts.append(open, del);
+		row.append(iconEl({ icon: { icon: a.icon, letter: a.icon ? '' : (a.name[0] || '?').toUpperCase() } }), what, acts);
+		box.append(row);
+	}
+}
+$('webapp-shortcuts').addEventListener('click', () => run(async () => {
+	await problet.webappShortcuts();
+	say('Ярлыки приложений записаны заново');
+}));
+loadWebApps().catch(() => {});
+problet.onChange((kinds) => {
+	if (kinds.includes('webapps')) loadWebApps().catch(() => {});
+});
+
+// ---------- Контейнеры и веб-панели ----------
+// Списки хранятся в настройках; удаление контейнера идёт через браузер: он закрывает вкладки контейнера и стирает его данные
+const CONTAINER_COLORS = [['blue', 'Синий', '#5b9cff'], ['turquoise', 'Бирюзовый', '#3fc8c0'], ['green', 'Зелёный', '#5ccf6a'], ['yellow', 'Жёлтый', '#e8c547'], ['orange', 'Оранжевый', '#f29a3f'], ['red', 'Красный', '#ef5b5b'], ['pink', 'Розовый', '#ee6fb4'], ['purple', 'Фиолетовый', '#a774f2']];
+const newId = () => [...crypto.getRandomValues(new Uint8Array(5))].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+async function saveList(key, list) {
+	const r = await problet.setSettings({ [key]: list });
+	current = r;
+	return r;
+}
+
+function renderContainers() {
+	const list = current.containers || [];
+	const box = $('container-list');
+	box.textContent = '';
+	$('container-empty').classList.toggle('hidden', list.length > 0);
+	for (const c of list) {
+		const row = document.createElement('div');
+		row.className = 'data-row webapp container-row';
+		const dot = document.createElement('span');
+		dot.className = 'cdot';
+		dot.style.background = (CONTAINER_COLORS.find((x) => x[0] === c.color) || CONTAINER_COLORS[0])[2];
+		const what = document.createElement('div');
+		what.className = 'what';
+		const name = document.createElement('input');
+		name.type = 'text';
+		name.value = c.name;
+		name.maxLength = 40;
+		name.title = 'Название контейнера';
+		name.setAttribute('translate', 'no');
+		name.addEventListener('change', () => run(async () => {
+			const v = name.value.trim();
+			if (!v) {
+				name.value = c.name;
+				return;
+			}
+			await saveList('containers', current.containers.map((x) => (x.id === c.id ? { ...x, name: v } : x)));
+			say('Контейнер переименован');
+		}));
+		what.append(name);
+		const acts = document.createElement('div');
+		acts.className = 'acts';
+		const color = document.createElement('select');
+		color.title = 'Цвет метки на вкладке';
+		for (const [v, label] of CONTAINER_COLORS) color.append(new Option(label, v));
+		color.value = c.color;
+		color.addEventListener('change', () => run(async () => {
+			await saveList('containers', current.containers.map((x) => (x.id === c.id ? { ...x, color: color.value } : x)));
+			renderContainers();
+		}));
+		const open = document.createElement('button');
+		open.textContent = 'Новая вкладка';
+		open.addEventListener('click', () => run(() => problet.containerOpen(c.id)));
+		const del = document.createElement('button');
+		del.className = 'danger';
+		del.textContent = 'Удалить';
+		del.title = 'Вкладки контейнера закроются, его куки и вход на сайты сотрутся';
+		del.addEventListener('click', () => run(async () => {
+			if (!confirm(probletTr('Удалить контейнер «' + c.name + '»? Его вкладки закроются, а куки и вход на сайты в нём сотрутся.'))) return;
+			current.containers = await problet.containerRemove(c.id);
+			renderContainers();
+			say('Контейнер «' + c.name + '» удалён');
+		}));
+		acts.append(color, open, del);
+		row.append(dot, what, acts);
+		box.append(row);
+	}
+}
+
+$('container-add').addEventListener('click', () => run(async () => {
+	const name = $('container-name').value.trim();
+	if (!name) {
+		$('container-name').focus();
+		say('Введи название контейнера', true);
+		return;
+	}
+	const used = new Set((current.containers || []).map((c) => c.color));
+	const color = (CONTAINER_COLORS.find((x) => !used.has(x[0])) || CONTAINER_COLORS[0])[0];
+	await saveList('containers', [...(current.containers || []), { id: newId(), name, color }]);
+	$('container-name').value = '';
+	renderContainers();
+	say('Контейнер «' + name + '» добавлен');
+}));
+$('container-name').addEventListener('keydown', (e) => {
+	if (e.key === 'Enter') $('container-add').click();
+});
+
+function renderWebPanels() {
+	const list = current.webPanels || [];
+	const box = $('webpanel-list');
+	box.textContent = '';
+	$('webpanel-empty').classList.toggle('hidden', list.length > 0);
+	for (const p of list) {
+		const row = document.createElement('div');
+		row.className = 'data-row webapp webpanel-row';
+		const what = document.createElement('div');
+		what.className = 'what';
+		const name = document.createElement('input');
+		name.type = 'text';
+		name.value = p.title;
+		name.placeholder = p.url.replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
+		name.maxLength = 60;
+		name.title = 'Название панели в списке';
+		name.setAttribute('translate', 'no');
+		name.addEventListener('change', () => run(async () => {
+			await saveList('webPanels', current.webPanels.map((x) => (x.id === p.id ? { ...x, title: name.value.trim() } : x)));
+			say('Панель переименована');
+		}));
+		const sub = document.createElement('span');
+		sub.textContent = p.url;
+		sub.setAttribute('translate', 'no');
+		what.append(name, sub);
+		const acts = document.createElement('div');
+		acts.className = 'acts';
+		const del = document.createElement('button');
+		del.className = 'danger';
+		del.textContent = 'Удалить';
+		del.addEventListener('click', () => run(async () => {
+			await saveList('webPanels', current.webPanels.filter((x) => x.id !== p.id));
+			renderWebPanels();
+			say('Веб-панель удалена');
+		}));
+		acts.append(del);
+		row.append(what, acts);
+		box.append(row);
+	}
+}
+
+$('webpanel-add').addEventListener('click', () => run(async () => {
+	let url = $('webpanel-url').value.trim();
+	if (url && !/^[a-z][a-z0-9+.-]*:/i.test(url)) url = 'https://' + url;
+	if (!/^https?:\/\/[^\s/]+/i.test(url)) {
+		$('webpanel-url').focus();
+		say('Адрес веб-панели должен начинаться с http:// или https://', true);
+		return;
+	}
+	await saveList('webPanels', [...(current.webPanels || []), { id: newId(), url, title: '' }]);
+	$('webpanel-url').value = '';
+	renderWebPanels();
+	say('Веб-панель добавлена');
+}));
+$('webpanel-url').addEventListener('keydown', (e) => {
+	if (e.key === 'Enter') $('webpanel-add').click();
+});
+
+problet.getSettings().then((r) => {
+	current = r.settings;
+	renderContainers();
+	renderWebPanels();
+}).catch(() => {});
+problet.onChange((kinds) => {
+	if (!kinds.includes('settings') && !kinds.includes('all')) return;
+	problet.getSettings().then((r) => {
+		current = r.settings;
+		if (!document.activeElement || !document.activeElement.closest('#container-list, #webpanel-list')) {
+			renderContainers();
+			renderWebPanels();
+		}
+	}).catch(() => {});
+});
+
+// ---------- Tor ----------
+
+const TOR_SOURCES = { bundled: 'встроенный в Problet', system: 'установлен в системе', custom: 'путь из настроек', service: 'уже запущенная служба Tor' };
+async function loadTor() {
+	const st = await problet.torState();
+	const text = st.state === 'ready' ? 'Tor подключён' : st.state === 'starting' ? 'Подключаюсь к Tor: ' + st.progress + '%' : st.state === 'error' && st.error === 'notfound' ? 'Tor не найден' : st.state === 'error' ? 'Tor не запустился' : 'Tor выключен';
+	$('tor-state').textContent = text;
+	const parts = [];
+	if (st.source) parts.push('Источник: ' + (TOR_SOURCES[st.source] || st.source));
+	if (st.port) parts.push('порт SOCKS ' + st.port);
+	if (st.state === 'ready' || st.state === 'starting') parts.push('вкладок Tor: ' + st.tabs);
+	if (st.state === 'off') parts.push('Запускается вместе с первой вкладкой Tor и останавливается с последней');
+	const src = $('tor-source');
+	src.textContent = '';
+	parts.forEach((part, i) => src.append(...(i ? [', '] : []), document.createTextNode(part))); // каждая часть переводится отдельно
+}
+$('tor-open').addEventListener('click', () => run(() => problet.torOpen('')));
+loadTor().catch(() => {});
+
+// ---------- Gemini и Gopher ----------
+
+const shortFp = (fp) => String(fp || '').slice(0, 16).replace(/(..)(?=.)/g, '$1:');
+const day = (t) => (t ? new Date(t).toLocaleDateString(probletLocale(), { day: 'numeric', month: 'long', year: 'numeric' }) : '');
+function smallwebRow(title, sub, button, hint, act) {
+	const row = document.createElement('div');
+	row.className = 'data-row';
+	const what = document.createElement('div');
+	what.className = 'what';
+	const b = document.createElement('b');
+	b.textContent = title;
+	b.setAttribute('translate', 'no');
+	const span = document.createElement('span');
+	span.textContent = sub;
+	what.append(b, span);
+	const btn = document.createElement('button');
+	btn.className = 'danger';
+	btn.textContent = button;
+	btn.title = hint;
+	btn.addEventListener('click', () => run(act));
+	row.append(what, btn);
+	return row;
+}
+async function loadSmallWeb() {
+	const st = await problet.smallwebState();
+	const hosts = $('gem-hosts');
+	hosts.textContent = '';
+	$('gem-hosts-empty').classList.toggle('hidden', st.hosts.length > 0);
+	for (const h of st.hosts.sort((a, b) => a.key.localeCompare(b.key))) {
+		hosts.append(smallwebRow(h.key, 'Отпечаток ' + shortFp(h.fp) + '…' + (h.added ? ', запомнен ' + day(h.added) : ''), 'Забыть', 'При следующем заходе сертификат капсулы запомнится заново без предупреждения', async () => {
+			await problet.smallwebForgetHost(h.key);
+			say('Капсула ' + h.key + ' забыта');
+		}));
+	}
+	const ids = $('gem-ids');
+	ids.textContent = '';
+	$('gem-ids-empty').classList.toggle('hidden', st.identities.length > 0);
+	for (const i of st.identities) {
+		ids.append(smallwebRow(i.name, i.host + i.scope + (i.created ? ', создан ' + day(i.created) : ''), 'Удалить', 'Капсула перестанет узнавать тебя по этому сертификату, вернуть его нельзя', async () => {
+			await problet.smallwebRemoveIdentity(i.id);
+			say('Сертификат «' + i.name + '» удалён');
+		}));
+	}
+}
+loadSmallWeb().catch(() => {});
+problet.onChange((kinds) => {
+	if (kinds.includes('tor') || kinds.includes('settings') || kinds.includes('all')) loadTor().catch(() => {});
+	if (kinds.includes('smallweb') || kinds.includes('all')) loadSmallWeb().catch(() => {});
+});
+
 // Свои настройки аддона: поля из addon.json, значения хранит браузер
 function addonConfigBlock(e) {
 	const wrap = document.createElement('div');
@@ -1274,6 +1576,9 @@ let startCategory = 0;
 try {
 	startCategory = Number(localStorage.getItem('settings-category')) || 0;
 } catch (e) { /* ничего */ }
+// problet://settings/?cat=N — сразу нужный раздел (так открывает палитра команд)
+const askedCategory = new URLSearchParams(location.search).get('cat');
+if (askedCategory !== null && /^\d+$/.test(askedCategory)) startCategory = Number(askedCategory);
 showCategory(startCategory < sections.length ? startCategory : 0);
 
 // ---------- Обновления ----------

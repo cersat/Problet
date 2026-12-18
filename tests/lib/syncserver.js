@@ -120,6 +120,12 @@ function start() {
 		admins,
 		pending,
 		stored: (nick, kind) => store.get(nick.toLowerCase() + '/' + kind),
+		// Ник аккаунта по заголовкам Authorization и X-Nick, если токен действует (для тестового сервера Share)
+		hasNick: (nick) => accounts.has(String(nick).toLowerCase()),
+		nickOf: (headers) => {
+			const a = accounts.get(String(headers['x-nick'] || '').toLowerCase());
+			return a && a.tokens.has(String(headers.authorization || '').replace(/^Bearer /, '')) ? a.nick : '';
+		},
 		close: () => server.close(),
 	})));
 }

@@ -22,6 +22,7 @@
 		spaces: { label: 'Пространства', body: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>' },
 		safemode: { label: 'Безопасный режим', body: '<path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>' },
 		incognito: { label: 'Инкогнито', body: '<path d="M3 11h18M6 11l1.5-6h9L18 11"/><circle cx="8" cy="16" r="2.5"/><circle cx="16" cy="16" r="2.5"/><path d="M10.5 16h3"/>' },
+		tor: { label: 'Tor', body: '<path d="M12 4.5c-.6 1.6-.2 2.8.8 3.6"/><path d="M12 8c-3.8 1.3-6 4.3-6 7.3A5.7 5.7 0 0 0 12 21a5.7 5.7 0 0 0 6-5.7c0-3-2.2-6-6-7.3z"/><path d="M12 11.5c-1.8.9-2.8 2.4-2.8 4 0 1.8 1.2 3 2.8 3s2.8-1.2 2.8-3c0-1.6-1-3.1-2.8-4z"/>' },
 		clock: { label: 'Часы', body: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5h4"/>' },
 		// Внутренние страницы
 		version: { label: 'О браузере', body: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.8v.2"/>' },
@@ -34,6 +35,12 @@
 		// Подсказки адресной строки и списки
 		search: { label: 'Поиск', body: '<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/>' },
 		calc: { label: 'Калькулятор', body: '<rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M8 7.5h8M8.5 12h.01M12 12h.01M15.5 12h.01M8.5 16h.01M12 16h.01M15.5 16h.01"/>' },
+		volume: { label: 'Звук', body: '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>' },
+		mute: { label: 'Без звука', body: '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/>' },
+		qr: { label: 'QR-код', body: '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2.5v2.5H14zM17.5 17.5H20V20h-2.5zM14 20h.01M20 14h.01"/>' },
+		webpanel: { label: 'Веб-панели', body: '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M15 4.5v15M17.5 8h.01M17.5 11h.01"/>' },
+		container: { label: 'Контейнер', body: '<path d="M4 8l8-4 8 4v8l-8 4-8-4z"/><path d="M4 8l8 4 8-4M12 12v8"/>' },
+		timer: { label: 'Автообновление', body: '<circle cx="12" cy="13" r="7"/><path d="M12 9.5V13l2.5 1.5M10 3h4"/>' },
 		external: { label: 'Открыть', body: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>' },
 		restore: { label: 'Из истории', body: '<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v4h4"/><path d="M12 8.5V12l2.5 1.5"/>' },
 		edit: { label: 'Изменить', body: '<path d="M5 19l.8-3.6L15.6 5.6a1.9 1.9 0 0 1 2.8 2.8L8.6 18.2z"/><path d="M14 7.2l2.8 2.8"/>' },

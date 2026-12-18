@@ -95,18 +95,22 @@ jobs:
           - name: Linux
             os: ubuntu-latest
             args: --linux
+            tor: x64
             clean: '-linux-(x64|x86_64)(-web)?[.]'
           - name: Linux arm64
             os: ubuntu-24.04-arm
             args: --linux --arm64
+            tor: arm64
             clean: '-linux-(arm64|aarch64)(-web)?[.]'
           - name: Windows
             os: windows-latest
             args: --win
+            tor: x64
             clean: '-win-|nsis[.]7z$'
           - name: macOS
             os: macos-latest
             args: --mac --x64 --arm64
+            tor: x64 arm64
             clean: '-mac-'
     steps:
       - uses: actions/checkout@v7
@@ -117,6 +121,11 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # Tor Expert Bundle с dist.torproject.org (сверка sha256) в tor-bin/<архитектура>, оттуда electron-builder кладёт его в resources/tor.
+      # Если Tor Project недоступен или не собирает tor под эту архитектуру, установщик выходит без tor: Problet ищет tor в системе
+      - name: Tor для установщика
+        continue-on-error: true
+        run: node tools/fetch-tor.js ${{ matrix.tor }}
       - name: Сборка
         run: npx electron-builder ${{ matrix.args }} --publish never
         env:

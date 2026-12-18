@@ -354,7 +354,7 @@
 		<section>
 			<h2>Тема</h2>
 			<div class="setting">
-				<div class="what">Наборы тем<small>Набор меняет сразу всё в этом разделе: тему, акцентный цвет, оттенок фона, контраст, масштаб и стрелки</small></div>
+				<div class="what">Наборы тем<small>Набор меняет сразу всё в этом разделе: тему, акцентный цвет, оттенок фона, контраст, масштаб, стрелки и толщину иконок</small></div>
 			</div>
 			<div class="presets" id="presets"></div>
 			<div class="setting">
@@ -384,6 +384,14 @@
 			<div class="setting">
 				<div class="what">Стрелки «назад» и «вперёд»<small>В панели инструментов и в кнопках перемещения в настройках</small></div>
 				<div id="arrow-pick" class="arrow-pick" role="radiogroup"></div>
+			</div>
+			<div class="setting">
+				<div class="what">Толщина иконок<small>Толщина линий у значков браузера: на панелях, во вкладках и на внутренних страницах</small></div>
+				<select data-setting="iconWeight" id="icon-weight"></select>
+			</div>
+			<div class="setting" id="eggs-row">
+				<div class="what">Пасхалки<small>1 апреля все эмодзи в таблице символов становятся плачущими, а 31 декабря и 1 января — подарками. Выключатель виден только в эти дни</small></div>
+				<label class="switch"><input type="checkbox" data-setting="easterEggs"><span></span></label>
 			</div>
 		</section>
 
@@ -752,6 +760,81 @@
 				<button id="ext-store">Установить</button>
 			</div>
 			<div id="ext-list"></div>
+		</section>
+
+		<section id="webapps">
+			<h2>Веб-приложения</h2>
+			<p class="hint">Любой сайт можно установить как приложение: правый клик по странице, пункт «Установить как приложение» (или Ctrl+K и команда «Установить сайт как приложение»). Приложение открывается своим окном без вкладок и адресной строки, со своим значком и ярлыком в меню программ. Ссылки на другие сайты из него открываются в обычном окне Problet</p>
+			<div class="setting">
+				<div class="what">Ярлык ещё и на рабочем столе<small>Для новых приложений; для уже установленных нажми «Пересоздать ярлыки»</small></div>
+				<label class="switch"><input type="checkbox" data-setting="webappDesktop"><span></span></label>
+			</div>
+			<div id="webapp-list"></div>
+			<p class="hint" id="webapp-empty">Установленных приложений пока нет</p>
+			<div class="data-row" id="webapp-tools">
+				<div class="what"><b>Ярлыки в системе</b><span>Записать заново ярлыки всех приложений: если их удалили вручную или Problet переехал в другую папку</span></div>
+				<button id="webapp-shortcuts">Пересоздать ярлыки</button>
+			</div>
+		</section>
+
+		<section id="containers">
+			<h2>Контейнеры</h2>
+			<p class="hint">У каждого контейнера свои куки, вход на сайты и хранилище, поэтому на одном сайте можно быть сразу в двух аккаунтах. Вкладку в контейнере открывает правая кнопка на плюсе новой вкладки, на ссылке или на самой вкладке. Ссылки из вкладки контейнера открываются в том же контейнере. Расширения Chrome во вкладках контейнеров не работают</p>
+			<div id="container-list"></div>
+			<p class="hint" id="container-empty">Контейнеров пока нет</p>
+			<div class="data-row">
+				<div class="what"><b>Новый контейнер</b><span>Например, «Работа» или «Второй аккаунт»</span></div>
+				<div class="acts">
+					<input type="text" id="container-name" maxlength="40" placeholder="Название" autocomplete="off">
+					<button id="container-add">Добавить</button>
+				</div>
+			</div>
+		</section>
+
+		<section id="webpanels">
+			<h2>Веб-панели</h2>
+			<p class="hint">Веб-панель показывает сайт в узкой панели рядом со страницей, например мессенджер. Видна одна панель за раз. Добавить страницу: правая кнопка на странице, пункт «Добавить страницу в веб-панели». Открывать панели удобно кнопкой «Веб-панели»: её ставят на любую панель в разделе «Панели». Ссылки из веб-панели открываются вкладками</p>
+			<div class="setting">
+				<div class="what">С какой стороны</div>
+				<select data-setting="webPanelSide"><option value="left">Слева от страницы</option><option value="right">Справа от страницы</option></select>
+			</div>
+			<div class="setting">
+				<div class="what">Ширина</div>
+				<select data-setting="webPanelWidth"><option value="300">300 px</option><option value="360">360 px</option><option value="420">420 px</option><option value="480">480 px</option><option value="560">560 px</option></select>
+			</div>
+			<div id="webpanel-list"></div>
+			<p class="hint" id="webpanel-empty">Веб-панелей пока нет</p>
+			<div class="data-row">
+				<div class="what"><b>Новая веб-панель</b><span>Адрес сайта, с http:// или https://</span></div>
+				<div class="acts">
+					<input type="text" id="webpanel-url" maxlength="2048" placeholder="https://" autocomplete="off" spellcheck="false" translate="no">
+					<button id="webpanel-add">Добавить</button>
+				</div>
+			</div>
+		</section>
+
+		<section id="tor">
+			<h2>Tor</h2>
+			<p class="hint">Вкладка Tor (Alt+Shift+N, или правая кнопка на плюсе новой вкладки) открывает сайты через сеть Tor, в том числе адреса .onion. Это вкладка инкогнито со своей сессией: ничего не пишется на диск, аддоны и синхронизация в ней не работают, имена сайтов тоже уходят через Tor. Перевод страниц и подсказки поисковика в адресной строке во вкладках Tor выключены, чтобы не идти в обход</p>
+			<div class="data-row">
+				<div class="what"><b id="tor-state">Tor выключен</b><span id="tor-source"></span></div>
+				<button id="tor-open">Открыть вкладку Tor</button>
+			</div>
+			<div class="setting">
+				<div class="what">Свой файл tor<small>Пусто — Problet ищет сам: сначала tor из установщика Problet, потом установленный в системе (например, пакет tor в Linux или Homebrew), потом уже запущенную службу Tor на порту 9050 или 9150. Новый путь действует со следующего подключения</small></div>
+				<input type="text" data-setting="torPath" spellcheck="false" autocomplete="off" placeholder="/usr/bin/tor">
+			</div>
+		</section>
+
+		<section id="smallweb">
+			<h2>Gemini и Gopher</h2>
+			<p class="hint">Адреса gemini:// и gopher:// открываются прямо во вкладках. Капсулы Gemini проверяются по первому знакомству: Problet запоминает сертификат капсулы и предупреждает, если он сменился. Клиентские сертификаты (вход на капсулу без пароля) Problet создаёт сам, когда капсула их просит</p>
+			<h3>Знакомые капсулы</h3>
+			<div id="gem-hosts"></div>
+			<p class="hint" id="gem-hosts-empty">Пока ни одной: сертификат запоминается при первом заходе на капсулу</p>
+			<h3>Клиентские сертификаты</h3>
+			<div id="gem-ids"></div>
+			<p class="hint" id="gem-ids-empty">Сертификатов пока нет</p>
 		</section>
 
 		<section id="support">

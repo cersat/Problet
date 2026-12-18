@@ -22,7 +22,12 @@ const ROUTES = {
 	'/dark': () => page('Тёмная', '<style>html,body{background:#111;color:#eee}</style><p>тёмный сайт</p>'),
 	'/light': () => page('Светлая', '<style>html,body{background:#fff;color:#111}</style><p>светлый сайт</p>'),
 	'/sound': () => page('Звук', '<p>тишина</p>'),
+	'/share': () => page('Общая', '<style>html,body{margin:0;height:100%}#btn{position:fixed;left:0;top:0;width:50vw;height:100vh}#in{position:fixed;left:60vw;top:40vh;width:30vw;height:60px;font-size:24px}</style><button id="btn" onclick="this.dataset.n = (+this.dataset.n || 0) + 1">жми</button><input id="in">'),
 	'/tts': () => page('Чтение', '<nav>меню сайта</nav><main><p id="w">Кот</p><p>' + 'Длинный текст для чтения вслух, его хватит на несколько кусков. '.repeat(12) + '</p></main>'),
+	// Сайт для установки как приложение: манифест со своим названием, началом и значком; ссылки на свой и чужой сайт
+	'/app': () => '<!doctype html><html><head><meta charset="utf-8"><title>Приложение</title><link rel="manifest" href="/app.webmanifest"><link rel="icon" href="/app-icon.svg"></head><body><p id="p">приложение</p><a id="in" href="/a">своя страница</a> <a id="out" href="/b">чужой сайт</a> <a id="blank" target="_blank" href="/b">в новой вкладке</a><script>for (const id of ["out", "blank"]) document.getElementById(id).href = "http://localhost:" + location.port + "/b";</script></body></html>',
+	'/app.webmanifest': () => ['application/manifest+json', JSON.stringify({ name: 'Тестовое приложение', short_name: 'Тестапп', start_url: '/app?start=1', display: 'standalone', icons: [{ src: '/app-icon.svg', sizes: 'any', type: 'image/svg+xml' }] })],
+	'/app-icon.svg': () => ['image/svg+xml', '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" rx="12" fill="#2a7"/><circle cx="32" cy="32" r="14" fill="#fff"/></svg>'],
 	'/csp': () => null, // ответ с заголовком CSP (см. ниже)
 	'/headers': () => null, // ответ собирается из самого запроса (см. ниже)
 	'/ok.js': () => ['text/javascript', 'window.okLoaded = 1;'],

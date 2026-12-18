@@ -50,7 +50,7 @@ module.exports = function (m) {
 	function queueBookmarkIcons(ids) {
 		const want = new Set(ids);
 		for (const b of store.bookmarksState().bookmarks) {
-			if (want.has(b.id) && !b.icon && /^https?:/i.test(b.url)) bmIconQueue.push({ id: b.id, url: b.url });
+			if (want.has(b.id) && !b.icon && /^https?:/i.test(b.url) && !/^https?:\/\/[^/?#]*\.onion([:/?#]|$)/i.test(b.url)) bmIconQueue.push({ id: b.id, url: b.url });
 		}
 		for (let i = bmIconRunning; i < 4; i++) nextBookmarkIcon();
 	}

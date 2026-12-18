@@ -55,3 +55,10 @@
 :root[data-theme="light"] img.tone-light {
 	filter: invert(1);
 }
+
+/* «Толщина иконок» из темы: линии значков браузера умножаются на --icon-k (тонкая 0.7, средняя 1, толстая 1.4).
+   Своя толщина значка (атрибут stroke-width) сохраняет пропорции: берётся из атрибута и умножается */
+/* Страницы с рисунками пользователя (редактор SVG) помечены классом user-svg: там толщина не трогается */
+:root:not(.user-svg) svg[stroke-width], :root:not(.user-svg) svg [stroke-width] {
+	stroke-width: calc(attr(stroke-width type(<number>), 1.8) * var(--icon-k, 1));
+}

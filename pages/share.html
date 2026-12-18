@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ru">
+<head>
+	<meta charset="utf-8">
+	<meta http-equiv="Content-Security-Policy" content="default-src 'self'">
+	<script src="i18n-en.js"></script>
+	<script src="i18n.js"></script>
+	<title>Problet Share</title>
+	<link rel="stylesheet" href="theme.css">
+	<link rel="stylesheet" href="common.css">
+	<link rel="stylesheet" href="share.css">
+</head>
+<body class="share-page">
+	<h1>Problet Share</h1>
+	<div id="out" hidden>
+		<p class="note">Чтобы показывать вкладки и получать приглашения, войди в аккаунт Problet</p>
+		<button class="primary" id="login">Открыть настройки</button>
+	</div>
+	<div id="main" hidden>
+		<div class="page"><b id="title" translate="no"></b><span id="url" translate="no"></span></div>
+		<p id="why" class="note" hidden></p>
+		<form id="form">
+			<label class="row"><span>По ссылке</span><span class="switch"><input type="checkbox" id="link"><span></span></span></label>
+			<label class="col"><span>Пригласить (никнеймы через запятую)</span><input type="text" id="users" autocomplete="off" spellcheck="false" placeholder="anna, boris"></label>
+			<label class="row"><span>Гости могут управлять страницей</span><span class="switch"><input type="checkbox" id="interact"><span></span></span></label>
+			<div class="buttons">
+				<button class="primary" id="go" type="submit">Показывать вкладку</button>
+				<button class="danger" id="stop" type="button" hidden>Остановить</button>
+			</div>
+		</form>
+		<p id="err" class="err" hidden></p>
+		<div id="linkbox" class="linkbox" hidden>
+			<input type="text" id="linkurl" readonly translate="no">
+			<button id="copy" type="button">Копировать</button>
+		</div>
+		<div id="guestsbox" hidden>
+			<h2>Сейчас смотрят</h2>
+			<ul id="guests"></ul>
+		</div>
+	</div>
+	<div id="invbox" hidden>
+		<h2>Тебя пригласили</h2>
+		<ul id="invites"></ul>
+	</div>
+	<script src="share.js"></script>
+</body>
+</html>

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ru">
+<head>
+	<meta charset="utf-8">
+	<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:">
+	<script src="i18n-en.js"></script>
+	<script src="i18n.js"></script>
+	<title>Problet Share</title>
+	<link rel="stylesheet" href="theme.css">
+	<link rel="stylesheet" href="common.css">
+	<link rel="stylesheet" href="shareview.css">
+</head>
+<body class="shareview">
+	<header>
+		<span id="mode" class="mode">Только просмотр</span>
+		<b id="host" translate="no"></b>
+		<span id="ptitle" class="ptitle" translate="no"></span>
+		<span id="people" class="people"></span>
+	</header>
+	<main id="stage" tabindex="0">
+		<img id="frame" alt="" draggable="false" hidden>
+		<p id="msg" class="msg">Подключаюсь…</p>
+	</main>
+	<script src="shareview.js"></script>
+</body>
+</html>

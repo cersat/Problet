@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { ACCENTS, HEX, TINTS, CONTRASTS, UI_SCALES, PRESETS } = require('./theme');
+const { ACCENTS, HEX, TINTS, CONTRASTS, UI_SCALES, ICON_WEIGHTS, PRESETS } = require('./theme');
 const accel = require('./pages/accel');
 const permissions = require('./permissions');
 
@@ -50,14 +50,16 @@ const EXT_BTN = /^x:([a-p]{32}|@[a-z0-9][a-z0-9-]{0,39})$/; // расширен�
 const BTN_SINGLE = ['spaces', 'winctl', 'update'];
 // Остальные можно ставить по несколько раз: первая зовётся по имени типа, копии — тип~номер (clock~2)
 // flex — переменный промежуток (занимает свободное место), gap — промежуток в одну кнопку, text — надпись, icon — значок без действия
-const BTN_MULTI = ['newtab', 'back', 'forward', 'reload', 'translate', 'darkpage', 'clock', 'date', 'chars', 'bookmarks', 'passwords', 'notepad', 'history', 'downloads', 'settings', 'flex', 'gap', 'text', 'icon'];
-const BTN_COPY = /^([a-z]+)~([2-9]|[1-9]\d)$/;
+const BTN_MULTI = ['newtab', 'back', 'forward', 'reload', 'translate', 'darkpage', 'clock', 'date', 'chars', 'bookmarks', 'passwords', 'notepad', 'calc', 'qr', 'share', 'webpanels', 'history', 'downloads', 'settings', 'flex', 'gap', 'text', 'icon', 'winclose'];
+// Копий до 99; кнопку «Закрыть окно» можно ставить сколько угодно раз: у неё номер копии любой и она не считается в предел панели
+const BTN_UNLIMITED = ['winclose'];
+const BTN_COPY = /^([a-z]+)~([2-9]|[1-9]\d+)$/;
 const PANEL_LIMIT = 80; // кнопок на одной панели не больше
 // Прежние переменные промежутки sp1–sp5 стали промежутками flex
 const LEGACY_SP = { sp1: 'flex', sp2: 'flex~2', sp3: 'flex~3', sp4: 'flex~4', sp5: 'flex~5' };
 function btnType(id) {
 	const m = BTN_COPY.exec(id);
-	return m ? m[1] : id;
+	return m && (m[2].length <= 2 || BTN_UNLIMITED.includes(m[1])) ? m[1] : id;
 }
 function validBtn(id, key, customIds) {
 	if (Object.hasOwn(MAIN_OF, id)) return MAIN_OF[id] === key;
@@ -137,6 +139,39 @@ function cleanCustom(raw) {
 		used.add(id);
 		const name = str(c.name, 40).trim() || 'Кнопка';
 		out.push({ id, name, icon: str(c.icon, 4).trim() || name[0].toUpperCase(), svg: cleanCustomIcon(c.svg), type: c.type, value, newTab: c.type === 'url' && c.newTab === true });
+	}
+	return out;
+}
+
+// Контейнеры вкладок: id — только латиница и цифры (из него имя хранилища persist:container-id)
+const CONTAINER_COLORS = ['blue', 'turquoise', 'green', 'yellow', 'orange', 'red', 'pink', 'purple'];
+const CONTAINER_LIMIT = 20;
+function cleanContainers(raw) {
+	const out = [];
+	const used = new Set();
+	for (const c of Array.isArray(raw) ? raw.slice(0, CONTAINER_LIMIT) : []) {
+		if (!c || typeof c !== 'object') continue;
+		const id = typeof c.id === 'string' && /^[a-z0-9]{4,16}$/.test(c.id) && !used.has(c.id) ? c.id : '';
+		const name = str(c.name, 40).trim();
+		if (!id || !name) continue;
+		used.add(id);
+		out.push({ id, name, color: CONTAINER_COLORS.includes(c.color) ? c.color : 'blue' });
+	}
+	return out;
+}
+
+// Веб-панели: сайт в узкой панели рядом со страницей. Только http и https
+const WEBPANEL_LIMIT = 20;
+function cleanWebPanels(raw) {
+	const out = [];
+	const used = new Set();
+	for (const w of Array.isArray(raw) ? raw.slice(0, WEBPANEL_LIMIT) : []) {
+		if (!w || typeof w !== 'object') continue;
+		const id = typeof w.id === 'string' && /^[a-z0-9]{4,16}$/.test(w.id) && !used.has(w.id) ? w.id : '';
+		const url = cleanUrl(w.url);
+		if (!id || !/^https?:/i.test(url)) continue;
+		used.add(id);
+		out.push({ id, url, title: str(w.title, 60).trim() });
 	}
 	return out;
 }
@@ -248,10 +283,13 @@ function cleanButtons(raw, customIds = []) {
 	const seen = new Set();
 	for (const key of PANELS) {
 		if (!Array.isArray(r[key])) continue;
+		let counted = 0;
 		for (let id of r[key]) {
 			if (typeof id !== 'string') continue;
 			if (Object.hasOwn(LEGACY_SP, id)) id = LEGACY_SP[id];
-			if (seen.has(id) || !validBtn(id, key, customIds) || out[key].length >= PANEL_LIMIT) continue;
+			const free = BTN_UNLIMITED.includes(btnType(id));
+			if (seen.has(id) || !validBtn(id, key, customIds) || (!free && counted >= PANEL_LIMIT)) continue;
+			if (!free) counted++;
 			seen.add(id);
 			out[key].push(id);
 		}
@@ -289,8 +327,8 @@ const HISTORY_LIMIT = 500;
 const BOOKMARKS_LIMIT = 50000;
 const VISITS_LIMIT = 5000;
 const DOWNLOADS_LIMIT = 200;
-const VISIT_PROTOCOLS = /^(https?|file):/i;
-const ALLOWED_PROTOCOLS = ['http:', 'https:', 'file:', 'problet:'];
+const VISIT_PROTOCOLS = /^(https?|file|gemini|gopher):/i;
+const ALLOWED_PROTOCOLS = ['http:', 'https:', 'file:', 'problet:', 'gemini:', 'gopher:'];
 const BAD_URL = 'Некорректный адрес. Допустимы http://, https:// и file://';
 
 // Остальные настройки проверяются по схеме: переключатели и списки допустимых значений
@@ -308,6 +346,7 @@ const SETTING_DEFAULTS = {
 	bgTint: 'neutral',
 	contrast: 'normal',
 	uiScale: 100, // масштаб панелей и окошек браузера, %
+	iconWeight: 'medium', // толщина линий у значков браузера: thin, medium, thick
 	themePresets: [], // свои наборы тем
 	cacheKeep: 'always',
 	cacheIcons: true,
@@ -355,6 +394,8 @@ const SETTING_DEFAULTS = {
 	clearExitHistory: false, // историю посещений
 	clearExitSites: false, // остальные данные сайтов (localStorage, IndexedDB и т.д.)
 	phishWarn: false, // предупреждать о страницах из списка фишинговых сайтов
+	webappDesktop: false, // веб-приложения: ярлык ещё и на рабочем столе
+	torPath: '', // свой файл tor; пустой — встроенный в Problet, затем системный
 	adblockSites: '', // сайты, где блокировщик выключен: по домену на строку
 	customHide: '', // свои спрятанные элементы: «домены | селектор» на строку
 	adblockLists: '', // адреса внешних списков блокировки, по одному на строку
@@ -393,6 +434,10 @@ const SETTING_DEFAULTS = {
 	extOff: [], // кнопки расширений, которые убрали с панелей
 	darkSites: [],
 	customButtons: [],
+	containers: [], // контейнеры вкладок: { id, name, color }, у каждого свои куки и хранилище
+	webPanels: [], // веб-панели: { id, url, title }
+	webPanelSide: 'left',
+	webPanelWidth: '360',
 	arrows: 'tri',
 	bmOnlyIcons: false,
 	bookmarksBar: true,
@@ -419,14 +464,16 @@ const SETTING_DEFAULTS = {
 	translateTo: 'auto', // на какой язык: auto — язык интерфейса
 	ttsVoice: 'male', // голос «Прочитать вслух» (tts-engine.js)
 	bmBackupKeep: '10', // сколько последних копий хранить
+	easterEggs: true, // пасхалки 1 апреля и на Новый год; выключатель в «Теме» виден только в эти дни
 	hotkeys: {}, // только изменённые: { действие: 'Ctrl+Shift+X' }, пустая строка — клавиша отключена
 };
-const BOOL_SETTINGS = ['pageTranslate', 'showUrlInTabs', 'showTabIcons', 'settingsAsTab', 'darkTheme', 'cacheIcons', 'cachePages', 'cacheImages', 'cacheFonts', 'cacheMedia', 'cacheScripts', 'askDownload', 'saveHistory', 'adblock', 'blockTrackers', 'adblockYoutube', 'adblockStub', 'hideCookieBanners', 'calcSuggest', 'searchSuggest', 'dnt', 'autoUpdate', 'updateFaster', 'autoRestart', 'pwOffer', 'pwFill', 'pwGenerate', 'urlSuggest', 'incognitoAsk', 'bmOnlyIcons', 'bookmarksBar', 'tabsTwoRows', 'spacesPopup', 'spacesMerged', 'noDuplicateTabs', 'freezeStart', 'freezeSpaces', 'freezeDiscard', 'warnInsecure', 'httpsOnly', 'hideSystem', 'bmNewTab', 'engineSuggest', 'topSites', 'ntTitle', 'ntSearch', 'ntBookmarks', 'ntRecent', 'notepadDefault', 'welcomeDone', 'syncBookmarks', 'syncSettings', 'syncPasswords', 'syncSpaces', 'syncTabs', 'gpc', 'clearExitCookies', 'clearExitCache', 'clearExitHistory', 'clearExitSites', 'phishWarn'];
+const BOOL_SETTINGS = ['pageTranslate', 'showUrlInTabs', 'showTabIcons', 'settingsAsTab', 'darkTheme', 'cacheIcons', 'cachePages', 'cacheImages', 'cacheFonts', 'cacheMedia', 'cacheScripts', 'askDownload', 'saveHistory', 'adblock', 'blockTrackers', 'adblockYoutube', 'adblockStub', 'hideCookieBanners', 'calcSuggest', 'searchSuggest', 'dnt', 'autoUpdate', 'updateFaster', 'autoRestart', 'pwOffer', 'pwFill', 'pwGenerate', 'urlSuggest', 'incognitoAsk', 'bmOnlyIcons', 'bookmarksBar', 'tabsTwoRows', 'spacesPopup', 'spacesMerged', 'noDuplicateTabs', 'freezeStart', 'freezeSpaces', 'freezeDiscard', 'warnInsecure', 'httpsOnly', 'hideSystem', 'bmNewTab', 'engineSuggest', 'topSites', 'ntTitle', 'ntSearch', 'ntBookmarks', 'ntRecent', 'notepadDefault', 'welcomeDone', 'syncBookmarks', 'syncSettings', 'syncPasswords', 'syncSpaces', 'syncTabs', 'gpc', 'clearExitCookies', 'clearExitCache', 'clearExitHistory', 'clearExitSites', 'phishWarn', 'webappDesktop', 'easterEggs'];
 const ENUM_SETTINGS = {
 	startup: ['newtab', 'url', 'session'],
 	tabOverflow: ['shrink', 'scroll'],
 	bgTint: Object.keys(TINTS),
 	contrast: Object.keys(CONTRASTS),
+	iconWeight: Object.keys(ICON_WEIGHTS),
 	cacheKeep: ['always', 'month', 'week', 'day', 'hour', 'restart'],
 	maskAs: ['chrome', 'problet', 'firefox'],
 	referrer: ['default', 'origin', 'none'],
@@ -451,6 +498,8 @@ const ENUM_SETTINGS = {
 	language: ['auto', 'ru', 'en'],
 	translateTo: ['auto', 'ru', 'en', 'uk', 'de', 'fr', 'es', 'it', 'pt', 'pl', 'tr', 'zh-CN', 'ja', 'ko'],
 	ttsVoice: ['male', 'male2', 'female', 'female2'],
+	webPanelSide: ['left', 'right'],
+	webPanelWidth: ['300', '360', '420', '480', '560'],
 	bmBackupKeep: ['3', '5', '10', '30'], // через сколько минут бездействия хранилище паролей запирается; 0 — никогда
 };
 
@@ -598,6 +647,7 @@ function cleanTheme(t) {
 		contrast: Object.hasOwn(CONTRASTS, r.contrast) ? r.contrast : base.contrast,
 		uiScale: UI_SCALES.includes(r.uiScale) ? r.uiScale : base.uiScale,
 		arrows: Object.hasOwn(ARROWS, r.arrows) ? r.arrows : base.arrows,
+		iconWeight: Object.hasOwn(ICON_WEIGHTS, r.iconWeight) ? r.iconWeight : base.iconWeight,
 	};
 }
 function cleanPresets(list) {
@@ -669,6 +719,8 @@ function sanitizeSettings(raw) {
 	out.ntBmHidden = cleanIdList(r.ntBmHidden);
 	out.ntRecentCount = cleanCount(r.ntRecentCount, out.ntRecentCount);
 	out.customButtons = cleanCustom(r.customButtons);
+	out.containers = cleanContainers(r.containers);
+	out.webPanels = cleanWebPanels(r.webPanels);
 	const customIds = out.customButtons.map((c) => c.id);
 	// Файлы старых версий: положение вкладок и закладок и переключатели кнопок
 	const legacy = !Object.hasOwn(r, 'btnLayout') && !Object.hasOwn(r, 'panelOrder');
@@ -705,6 +757,7 @@ function sanitizeSettings(raw) {
 	out.proxyHost = cleanProxyHost(r.proxyHost);
 	out.proxyPort = cleanProxyPort(r.proxyPort);
 	out.searchKeywords = Array.isArray(r.searchKeywords) ? cleanKeywords(r.searchKeywords) : DEFAULT_KEYWORDS.map((k) => ({ ...k }));
+	out.torPath = typeof r.torPath === 'string' && r.torPath.length <= 1024 && path.isAbsolute(r.torPath) ? r.torPath : '';
 	out.cacheDir = typeof r.cacheDir === 'string' && r.cacheDir.length <= 1024 && path.isAbsolute(r.cacheDir) ? r.cacheDir : '';
 	out.bmBackupDir = typeof r.bmBackupDir === 'string' && r.bmBackupDir.length <= 1024 && path.isAbsolute(r.bmBackupDir) ? r.bmBackupDir : '';
 	out.bmDefaultFolder = cleanFolderRef(r.bmDefaultFolder, true);
@@ -727,7 +780,7 @@ function sanitizeSession(raw) {
 	for (const t of (Array.isArray(r.tabs) ? r.tabs : []).slice(0, 200)) {
 		if (!t || typeof t !== 'object') continue;
 		const url = cleanUrl(t.url);
-		if (url) tabs.push({ url, title: str(t.title, 300), icon: cleanIcon(t.icon), pinned: t.pinned === true, space: str(t.space, 40) });
+		if (url) tabs.push({ url, title: str(t.title, 300), icon: cleanIcon(t.icon), pinned: t.pinned === true, space: str(t.space, 40), ...(typeof t.container === 'string' && /^[a-z0-9]{4,16}$/.test(t.container) ? { container: t.container } : {}) });
 	}
 	const active = Math.min(Math.max(0, Math.floor(Number(r.active)) || 0), Math.max(0, tabs.length - 1));
 	// Пространства: хотя бы одно есть всегда (основное можно удалить, если есть другие)
@@ -1288,6 +1341,24 @@ function setSettings(patch) {
 		next.hotkeys = cleanHotkeys(next.hotkeys, clean.map((c) => c.id)); // клавиши убранных кнопок пропадают
 		next.btnLayout = cleanButtons(next.btnLayout, clean.map((c) => c.id)); // убранные кнопки уходят с панелей, новые встают в конец панели инструментов
 	}
+	if (p.containers !== undefined) {
+		if (!Array.isArray(p.containers)) throw new Error('Некорректный список контейнеров');
+		const clean = cleanContainers(p.containers);
+		if (clean.length !== p.containers.length) {
+			const noName = p.containers.some((c) => !c || typeof c.name !== 'string' || !c.name.trim());
+			throw new Error(p.containers.length > CONTAINER_LIMIT ? 'Слишком много контейнеров' : noName ? 'У контейнера должно быть название' : 'Некорректный список контейнеров');
+		}
+		next.containers = clean;
+	}
+	if (p.webPanels !== undefined) {
+		if (!Array.isArray(p.webPanels)) throw new Error('Некорректный список веб-панелей');
+		const clean = cleanWebPanels(p.webPanels);
+		if (clean.length !== p.webPanels.length) {
+			const badUrl = p.webPanels.some((x) => !x || !/^https?:\/\//i.test(String(x.url || '').trim()));
+			throw new Error(p.webPanels.length > WEBPANEL_LIMIT ? 'Слишком много веб-панелей' : badUrl ? 'Адрес веб-панели должен начинаться с http:// или https://' : 'Некорректный список веб-панелей');
+		}
+		next.webPanels = clean;
+	}
 	if (p.btnLayout !== undefined) {
 		const clean = cleanButtons(p.btnLayout, next.customButtons.map((c) => c.id));
 		const same = p.btnLayout && typeof p.btnLayout === 'object' && PANELS.every((k) => Array.isArray(p.btnLayout[k]) && p.btnLayout[k].join() === clean[k].join());
@@ -1362,6 +1433,11 @@ function setSettings(patch) {
 			if (!validTemplate(k.url)) throw new Error('Адрес для «' + key + '» должен начинаться с http:// или https:// и содержать %s на месте запроса');
 		}
 		next.searchKeywords = cleanKeywords(p.searchKeywords);
+	}
+	if (p.torPath !== undefined) {
+		const t = String(p.torPath).trim();
+		if (t.length > 1024 || (t && !path.isAbsolute(t))) throw new Error('Путь к tor: полный путь к файлу');
+		next.torPath = t;
 	}
 	if (p.cacheDir !== undefined) {
 		if (typeof p.cacheDir !== 'string' || p.cacheDir.length > 1024 || (p.cacheDir && !path.isAbsolute(p.cacheDir))) throw new Error('Некорректная папка кеша');
@@ -1770,7 +1846,7 @@ function exportData() {
 }
 
 // Синхронизация: закладки и настройки уходят снимком. В настройки не входят то, что относится к этому устройству: папки, обновления, сами переключатели синхронизации
-const SYNC_SKIP = /Dir$|^sync|^update|^autoUpdate$|^autoRestart$|^welcomeDone$/;
+const SYNC_SKIP = /Dir$|^sync|^update|^autoUpdate$|^autoRestart$|^welcomeDone$|^torPath$/;
 function syncSettingsGet() {
 	return Object.fromEntries(Object.entries(data.settings).filter(([k]) => !SYNC_SKIP.test(k)));
 }
@@ -1866,7 +1942,7 @@ module.exports = {
 	stop,
 	exportAll,
 	getPermissions, setPermissionDefault, setSitePermission, clearSitePermissions,
-	TWO_ROWS_MIN, EXT_BTN,
+	TWO_ROWS_MIN, EXT_BTN, CONTAINER_COLORS,
 	init, flush,
 	getSettings, rawSettings, setSafe, isSafe, setSettings, resetSettings, engineList, searchUrl, ARROWS,
 	addSearch, removeSearch, clearSearches, searchCount, searchSuggestions,

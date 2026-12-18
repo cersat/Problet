@@ -1,4 +1,4 @@
-const { app, BrowserWindow, WebContentsView, ipcMain, protocol, net, dialog, nativeTheme, session, Menu, clipboard, shell, nativeImage, Notification, screen } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, protocol, net, dialog, nativeTheme, session, Menu, clipboard, shell, nativeImage, Notification, screen, webContents, powerMonitor } = require('electron');
 const crypto = require('crypto');
 const path = require('path');
 const os = require('os');
@@ -17,18 +17,26 @@ const extensions = require('./extensions');
 const extapi = require('./extapi');
 const addons = require('./addons');
 const accel = require('./pages/accel');
+const paletteSearch = require('./palette-search');
+const webapps = require('./webapps');
 const pageTranslate = require('./pagetranslate');
 const tts = require('./tts');
 const ttsEngine = require('./tts-engine');
 const vault = require('./vault');
 const passcsv = require('./passcsv');
 const calcEngine = require('./calcengine');
-const { themePayload, accentColor, accentList, PRESETS, TINTS, CONTRASTS, UI_SCALES, THEME_KEYS, PALETTES } = require('./theme');
+const qrcode = require('./qrcode');
+const { themePayload, accentColor, accentList, PRESETS, TINTS, CONTRASTS, UI_SCALES, ICON_WEIGHTS, THEME_KEYS, PALETTES, iconK } = require('./theme');
 const headless = require('./headless');
 const parental = require('./parental');
 const offline = require('./offline');
 const i18nMain = require('./i18n-main');
 const vtab = require('./vtab');
+const gemini = require('./gemini');
+const gopher = require('./gopher');
+const torMod = require('./tor');
+const shareMod = require('./share');
+const newsMod = require('./news');
 const { tr } = i18nMain;
 
 // Память: молодое поколение кучи V8 в каждом процессе ограничено 2 МБ (по умолчанию растёт до 16). Страницы с большим числом
@@ -302,7 +310,7 @@ const m = {
 	},
 };
 
-const INTERNAL_PAGES = new Set(['settings', 'bookmarks', 'newtab', 'history', 'downloads', 'passwords', 'version', 'spaces', 'chars', 'insecure', 'phishing', 'blocklist', 'cookies', 'pwsave', 'pwfill', 'files', 'svgedit', 'folder', 'bmstar', 'offline', 'game', 'parental', 'notepad', 'terminal', 'welcome', 'calc']);
+const INTERNAL_PAGES = new Set(['settings', 'bookmarks', 'newtab', 'history', 'downloads', 'passwords', 'version', 'spaces', 'chars', 'insecure', 'phishing', 'blocklist', 'cookies', 'pwsave', 'pwfill', 'files', 'svgedit', 'folder', 'bmstar', 'offline', 'game', 'parental', 'notepad', 'terminal', 'welcome', 'calc', 'tor', 'qr', 'share', 'shareview', 'news']);
 const FIND_WIDTH = 390;
 const FIND_HEIGHT = 46;
 const NEWTAB = 'problet://newtab/';
@@ -311,12 +319,17 @@ const NEWTAB = 'problet://newtab/';
 protocol.registerSchemesAsPrivileged([
 	{ scheme: 'problet', privileges: { standard: true, secure: true, supportFetchAPI: true } },
 	{ scheme: 'problet-addon', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }, // страницы аддонов Problet
+	// Gemini и Gopher — не «стандартные» схемы: стандартным Electron отрезает порт из адреса (gemini://host:1966/ стал бы host:1965).
+	// Ссылки на их страницах всегда полные, их собирает главный процесс, так что относительные адреса Chromium разбирать не нужно
+	{ scheme: 'gemini', privileges: { secure: true, supportFetchAPI: true } }, // капсулы Gemini (всегда TLS)
+	{ scheme: 'gopher', privileges: { supportFetchAPI: true } },
 ]);
 
 let win = null;
 let popup = null;
 let popupReady = false;
 let findView = null;
+let paletteView = null;
 let findOpen = false;
 let findText = '';
 const downloads = []; // { id, name, path, url, received, total, state, time, item }
@@ -388,6 +401,9 @@ function resolveInput(raw, allowRelativeFile, engine) {
 	if (/^localhost(:\d+)?([/?#]|$)/i.test(text) || /^\d{1,3}(\.\d{1,3}){3}(:\d+)?([/?#]|$)/.test(text)) {
 		return { url: 'http://' + text };
 	}
+	if (/^[^\s/]+\.onion(:\d+)?([/?#].*)?$/i.test(text)) {
+		return { url: 'http://' + text }; // у сайтов .onion шифрование даёт сам Tor, https у них редкость
+	}
 	if (/^[^\s/]+\.[a-z]{2,}(:\d+)?([/?#].*)?$/i.test(text)) {
 		return { url: 'https://' + text };
 	}
@@ -397,7 +413,12 @@ function resolveInput(raw, allowRelativeFile, engine) {
 function loadInActive(url) {
 	const tab = activeTab();
 	if (!tab) return;
+	url = share.linkTarget(url) || url; // ссылка Problet Share открывается вкладкой гостя, а не страницей сайта
 	hideSuggest();
+	if (isOnion(url) && !tab.tor) {
+		openTor(url); // адрес .onion открывается только во вкладке Tor
+		return;
+	}
 	tab.pendingUrl = null;
 	tab.view.webContents.loadURL(url).catch(() => {});
 	focusWc(tab.view.webContents);
@@ -499,8 +520,11 @@ function senderPageUrl(e) {
 
 function newRealView(tab) {
 	const prefs = { preload: PAGE_PRELOAD, contextIsolation: true, sandbox: true };
-	if (tab && tab.incognito) prefs.session = incognitoSession();
+	if (tab && tab.tor) prefs.session = torSession();
+	else if (tab && tab.incognito) prefs.session = incognitoSession();
+	else if (tab && tab.container) prefs.session = containerSession(tab.container);
 	const view = new WebContentsView({ webPreferences: prefs });
+	if (tab && tab.tor) view.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp'); // WebRTC не выдаёт настоящий адрес в обход Tor
 	view.setBackgroundColor(bgColor());
 	view.setVisible(false);
 	if (profile) view.webContents.setUserAgent(profile.userAgent);
@@ -512,6 +536,7 @@ function raiseLayers() {
 	if (findView) win.contentView.addChildView(findView);
 	if (popup) win.contentView.addChildView(popup); // подсказки всегда поверх страниц
 	if (panel) win.contentView.addChildView(panel);
+	if (paletteView) win.contentView.addChildView(paletteView);
 }
 
 // Меняем страницу вкладки: настоящая ↔ виртуальная (и при выгрузке)
@@ -621,8 +646,12 @@ function searchFor(text) {
 
 // ---------- Состояние тулбара и вкладок ----------
 
+// Встроенные страницы тоже можно класть в закладки, кроме служебных: новая вкладка, окошки и предупреждения
+const NOT_BOOKMARKABLE = new Set(['newtab', 'qr', 'share', 'shareview', 'bmstar', 'pwsave', 'pwfill', 'insecure', 'phishing']);
 function isBookmarkable(url) {
-	return /^(https?|file):\/\//i.test(url);
+	if (/^(https?|file|gemini|gopher):\/\//i.test(url)) return true;
+	const m = /^problet:\/\/([\w-]+)/i.exec(url || '');
+	return !!m && INTERNAL_PAGES.has(m[1].toLowerCase()) && !NOT_BOOKMARKABLE.has(m[1].toLowerCase());
 }
 
 function tabTitle(t) {
@@ -634,12 +663,19 @@ function tabTitle(t) {
 // Значки внутренних страниц (SVG в виде data-адреса, из общего набора иконок); у новой вкладки — значок браузера
 const ICONS = require('./pages/icons');
 const fm = require('./filemanager');
-const INTERNAL_ICONS = {};
-for (const name of ['settings', 'bookmarks', 'history', 'version', 'passwords', 'downloads', 'offline', 'svgedit', 'spaces', 'game', 'blocklist', 'notepad', 'calc']) INTERNAL_ICONS[name] = ICONS.dataUrl(name);
-INTERNAL_ICONS.parental = ICONS.dataUrl('lock');
-INTERNAL_ICONS.cookies = ICONS.dataUrl('lock');
-INTERNAL_ICONS.files = ICONS.dataUrl('folder');
-INTERNAL_ICONS.terminal = ICONS.dataUrl('terminal');
+// страница → значок; толщина линий — из темы («Толщина иконок»), готовые картинки помнятся для каждой толщины
+const INTERNAL_ICON_NAMES = { parental: 'lock', cookies: 'lock', files: 'folder', terminal: 'terminal' };
+for (const name of ['settings', 'bookmarks', 'history', 'version', 'passwords', 'downloads', 'offline', 'svgedit', 'spaces', 'game', 'blocklist', 'notepad', 'calc']) INTERNAL_ICON_NAMES[name] = name;
+const internalIconCache = new Map();
+function internalIconsNow() {
+	const w = settings().iconWeight;
+	if (!internalIconCache.has(w)) {
+		const out = {};
+		for (const [page, name] of Object.entries(INTERNAL_ICON_NAMES)) out[page] = ICONS.dataUrl(name, '', Math.round(2 * iconK(w) * 100) / 100);
+		internalIconCache.set(w, out);
+	}
+	return internalIconCache.get(w);
+}
 let browserIcon = '';
 
 function internalIcon(url) {
@@ -649,7 +685,7 @@ function internalIcon(url) {
 		if (!browserIcon) browserIcon = nativeImage.createFromPath(path.join(__dirname, 'icon.png')).resize({ width: 32 }).toDataURL();
 		return browserIcon;
 	}
-	return INTERNAL_ICONS[m[1]] || '';
+	return internalIconsNow()[m[1]] || '';
 }
 
 // Панель вкладок можно растянуть до двойного размера (tabsScale от 1 до 2)
@@ -723,6 +759,8 @@ ipcMain.on('newtab-menu', (e) => {
 	popupMenu([
 		{ label: 'Новая вкладка', click: () => createTab(NEWTAB) },
 		{ label: 'Новая вкладка инкогнито', click: () => openIncognito() },
+		{ label: 'Новая вкладка Tor', click: () => openTor() },
+		...(settings().containers.length ? [containerSubmenu('Новая вкладка в контейнере', '', (id) => openInContainer(NEWTAB, id), false)] : []),
 	]);
 });
 ipcMain.on('win:minimize', (e) => fromToolbar0(e) && win.minimize());
@@ -737,7 +775,7 @@ ipcMain.on('win:close', (e) => fromToolbar0(e) && win.close());
 function barPayload() {
 	const st = store.bookmarksState();
 	// Папка «Скрытые» и её закладки на панель не попадают
-	return { folders: st.folders.filter((f) => f.id !== store.HIDDEN_FOLDER).map((f) => ({ id: f.id, name: f.name, color: f.color })), bookmarks: st.bookmarks.filter((b) => b.folder !== store.HIDDEN_FOLDER).map((b) => ({ id: b.id, title: b.title, url: b.url, icon: b.icon, iconTone: b.iconTone, customIcon: b.customIcon, folder: b.folder })) };
+	return { folders: st.folders.filter((f) => f.id !== store.HIDDEN_FOLDER).map((f) => ({ id: f.id, name: f.name, color: f.color })), bookmarks: st.bookmarks.filter((b) => b.folder !== store.HIDDEN_FOLDER).map((b) => ({ id: b.id, title: b.title, url: b.url, icon: b.icon || internalIcon(b.url), iconTone: b.icon ? b.iconTone : undefined, customIcon: b.customIcon, folder: b.folder })) };
 }
 
 function sendBar() {
@@ -827,6 +865,42 @@ async function removeFolderAsk(id) {
 	closePanel();
 }
 
+// Звук вкладки: играет ли страница сейчас и выключен ли у неё звук. У внутренних страниц звука нет
+function tabAudio(t) {
+	const wc = t.view.virtual ? null : t.view.webContents;
+	if (!wc || wc.isDestroyed()) return { audible: false, muted: !!t.muted };
+	return { audible: wc.isCurrentlyAudible(), muted: wc.isAudioMuted() };
+}
+
+function setTabMuted(tab, muted) {
+	tab.muted = !!muted;
+	const wc = tab.view.virtual ? null : tab.view.webContents;
+	if (wc && !wc.isDestroyed()) wc.setAudioMuted(tab.muted);
+	sendTabs();
+}
+
+// ---------- Автообновление вкладки по таймеру ----------
+// Таймер живёт, пока открыта вкладка, и после перезапуска не возвращается. Выгруженную вкладку и внутреннюю страницу не трогает
+const REFRESH_STEPS = [[10, 'Каждые 10 секунд'], [30, 'Каждые 30 секунд'], [60, 'Каждую минуту'], [300, 'Каждые 5 минут'], [900, 'Каждые 15 минут'], [1800, 'Каждые 30 минут'], [3600, 'Каждый час']];
+function setAutoRefresh(tab, sec) {
+	if (tab.autoRefresh) clearInterval(tab.autoRefresh.timer);
+	tab.autoRefresh = null;
+	if (sec > 0 && tabs.includes(tab)) {
+		const timer = setInterval(() => {
+			if (!tabs.includes(tab)) return clearInterval(timer);
+			if (tab.frozen || tab.view.virtual) return;
+			const wc = tab.view.webContents;
+			if (wc && !wc.isDestroyed() && !wc.isLoading()) wc.reload();
+		}, sec * 1000);
+		tab.autoRefresh = { sec, timer };
+	}
+	sendTabs();
+}
+function refreshMenu(tab) {
+	const cur = tab.autoRefresh ? tab.autoRefresh.sec : 0;
+	return [[0, 'Выключено'], ...REFRESH_STEPS].map(([sec, label]) => ({ label, type: 'radio', checked: cur === sec, click: () => setAutoRefresh(tab, sec) }));
+}
+
 function sendTabs() {
 	if (win && win.isDestroyed()) return; // окно уже закрыто, браузер выходит
 	sendTabEvents();
@@ -837,7 +911,7 @@ function sendTabs() {
 		showIcons: s.showTabIcons,
 		overflow: s.tabOverflow,
 		space: spaces.find((x) => x.id === currentSpace) || spaces[0],
-		tabs: visibleTabs().map((t) => ({ id: t.id, title: tabTitle(t), url: t.pendingUrl || t.url, icon: internalIcon(t.pendingUrl || t.url) || t.icon, loading: t.loading, pinned: t.pinned, frozen: !!t.frozen, incognito: !!t.incognito, space: s.spacesMerged ? (spaces.find((x) => x.id === t.space) || {}).name || '' : '' })),
+		tabs: visibleTabs().map((t) => ({ id: t.id, title: tabTitle(t), url: t.pendingUrl || t.url, icon: internalIcon(t.pendingUrl || t.url) || t.icon, loading: t.loading, pinned: t.pinned, frozen: !!t.frozen, incognito: !!t.incognito, tor: !!t.tor, ...tabAudio(t), refresh: t.autoRefresh ? t.autoRefresh.sec : 0, ...containerMark(t), space: s.spacesMerged ? (spaces.find((x) => x.id === t.space) || {}).name || '' : '' })),
 		side: s.tabsPos === 'left' || s.tabsPos === 'right',
 	});
 }
@@ -852,8 +926,12 @@ function sendState(navigated, reset) {
 	const url = tab.pendingUrl || wc.getURL() || tab.url;
 	const bookmarkable = isBookmarkable(url);
 	const failed = tab.failedUrl && url.startsWith('data:text/html') ? tab.failedUrl : '';
+	const guest = isShareView(tab) ? share.guestOf(tab) : null;
 	win.webContents.send('state', {
-		url: failed || (url.startsWith('data:text/html') || isNewTab(url) ? '' : url),
+		// Вкладка гостя Problet Share показывает адрес страницы хоста, и поменять его нельзя
+		url: isShareView(tab) ? (guest && guest.state && guest.state.url) || '' : failed || (url.startsWith('data:text/html') || isNewTab(url) ? '' : url),
+		locked: isShareView(tab),
+		shared: share.isShared(tab),
 		canGoBack: canBack(tab),
 		canGoForward: canForward(tab),
 		loading: tab.loading,
@@ -864,7 +942,7 @@ function sendState(navigated, reset) {
 		zoom: levelToPercent(wc.getZoomLevel()),
 		pwOffer: offerFor(tab),
 		translated: !!tab.translated,
-		canTranslate: pageTranslate.translatable(url),
+		canTranslate: !tab.tor && pageTranslate.translatable(url),
 		safeMode,
 	});
 }
@@ -1050,6 +1128,7 @@ async function checkLink(url) {
 		return { kind: 'broken', reason: 'неверный адрес' };
 	}
 	if (u.protocol === 'file:') return fs.existsSync(fileURLToPath(u)) ? null : { kind: 'broken', reason: 'файла больше нет' };
+	if (!/^https?:$/.test(u.protocol) || /\.onion$/i.test(u.hostname)) return null; // Gemini, Gopher и .onion (только через Tor) не проверяем
 	const ask = async (method) => {
 		const ctl = new AbortController();
 		const timer = setTimeout(() => ctl.abort(), 15000);
@@ -1200,8 +1279,154 @@ ipcMain.handle('ext:external', async (e, extId, msg) => {
 function pageBounds() {
 	const [w, h] = contentSize();
 	const i = insets();
-	return { x: i.left, y: i.top, width: Math.max(0, w - i.left - i.right - sidePanelWidth()), height: Math.max(0, h - i.top - i.bottom) };
+	const wp = webPanelWidth();
+	const left = settings().webPanelSide === 'left' ? wp : 0;
+	return { x: i.left + left, y: i.top, width: Math.max(0, w - i.left - i.right - sidePanelWidth() - wp), height: Math.max(0, h - i.top - i.bottom) };
 }
+
+// ---------- Веб-панели ----------
+// Сайт в узкой панели рядом со страницей (например, мессенджер). Видна одна панель за раз; открытые раньше
+// живут скрытыми до закрытия браузера, чтобы переписка и вход не терялись. Сессия обычная, как у вкладок
+
+const webPanelViews = new Map(); // id панели → WebContentsView
+let webPanelShown = '';
+let webPanelLast = '';
+const webPanelWidth = () => (webPanelShown && webPanelViews.has(webPanelShown) ? uiPx(Number(settings().webPanelWidth) || 360) : 0);
+const webPanelOf = (id) => settings().webPanels.find((x) => x.id === id) || null;
+const webPanelName = (p) => p.title || p.url.replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
+
+function webPanelView(id) {
+	const old = webPanelViews.get(id);
+	if (old && !old.webContents.isDestroyed()) return old;
+	const p = webPanelOf(id);
+	if (!p || !win || win.isDestroyed()) return null;
+	const v = new WebContentsView({ webPreferences: { contextIsolation: true, sandbox: true } });
+	v.setBackgroundColor(bgColor());
+	v.setVisible(false);
+	win.contentView.addChildView(v);
+	raiseLayers();
+	const wc = v.webContents;
+	if (profile) wc.setUserAgent(profile.userAgent);
+	wc.setWindowOpenHandler(({ url }) => {
+		if (/^(https?|file|gemini|gopher):\/\//i.test(url)) createTab(url);
+		return { action: 'deny' };
+	});
+	wc.on('before-input-event', hotkeys);
+	wc.on('context-menu', (_e, params) => showWebPanelMenu(id, params));
+	wc.on('destroyed', () => {
+		if (webPanelViews.get(id) !== v) return;
+		webPanelViews.delete(id);
+		if (webPanelShown === id) webPanelShown = '';
+		if (win && !win.isDestroyed()) layout();
+	});
+	wc.loadURL(p.url).catch(() => {});
+	webPanelViews.set(id, v);
+	return v;
+}
+
+function dropWebPanel(id) {
+	const v = webPanelViews.get(id);
+	webPanelViews.delete(id);
+	if (webPanelShown === id) webPanelShown = '';
+	if (webPanelLast === id) webPanelLast = '';
+	if (!v) return;
+	try {
+		win.contentView.removeChildView(v);
+		if (!v.webContents.isDestroyed()) v.webContents.close();
+	} catch (e) { /* окно уже закрывается */ }
+}
+
+function layoutWebPanels() {
+	if (!win || win.isDestroyed()) return;
+	const [w, h] = contentSize();
+	const i = insets();
+	const wp = webPanelWidth();
+	const x = settings().webPanelSide === 'left' ? i.left : Math.max(0, w - i.right - sidePanelWidth() - wp);
+	for (const [id, v] of webPanelViews) {
+		const on = id === webPanelShown;
+		if (on) v.setBounds({ x, y: i.top, width: wp, height: Math.max(0, h - i.top - i.bottom) });
+		v.setVisible(on);
+	}
+}
+
+// Показать панель; та же панель повторно — скрыть
+function toggleWebPanel(id) {
+	if (!id || webPanelShown === id) {
+		webPanelShown = '';
+		layout();
+		return;
+	}
+	if (!webPanelView(id)) return;
+	webPanelShown = id;
+	webPanelLast = id;
+	layout();
+}
+
+// Горячая клавиша: скрыть открытую панель или показать последнюю (иначе первую из списка)
+function toggleLastWebPanel() {
+	if (webPanelShown) return toggleWebPanel('');
+	const list = settings().webPanels;
+	if (!list.length) return openSettingsSection('Веб-панели');
+	toggleWebPanel(webPanelOf(webPanelLast) ? webPanelLast : list[0].id);
+}
+
+function addWebPanel(url, title) {
+	if (!/^https?:\/\//i.test(url || '')) return;
+	const list = settings().webPanels;
+	const same = list.find((p) => p.url === url);
+	if (same) return toggleWebPanel(webPanelShown === same.id ? '' : same.id);
+	const id = crypto.randomBytes(5).toString('hex');
+	store.setSettings({ webPanels: [...list, { id, url, title: String(title || '').slice(0, 60) }] });
+	store.notify('settings');
+	toggleWebPanel(id);
+}
+
+// Список панелей поменялся в настройках: удалённые закрываются
+function syncWebPanels() {
+	for (const id of [...webPanelViews.keys()]) if (!webPanelOf(id)) dropWebPanel(id);
+	if (webPanelLast && !webPanelOf(webPanelLast)) webPanelLast = '';
+}
+
+function webPanelsMenu() {
+	const list = settings().webPanels;
+	const items = list.map((p) => ({ label: webPanelName(p), type: 'checkbox', checked: webPanelShown === p.id, click: () => toggleWebPanel(p.id) }));
+	if (list.length) items.push({ type: 'separator' });
+	const cur = activeTab();
+	const url = cur && !cur.view.virtual && liveWc(cur) ? cur.view.webContents.getURL() : '';
+	items.push({ label: 'Добавить текущую страницу', enabled: !!cur && !cur.incognito && /^https?:\/\//i.test(url), click: () => addWebPanel(url, cur.title) });
+	items.push({ label: 'Настроить веб-панели…', click: () => openSettingsSection('Веб-панели') });
+	popupMenu(items);
+}
+
+function showWebPanelMenu(id, params) {
+	const v = webPanelViews.get(id);
+	const p = webPanelOf(id);
+	if (!v || !p) return;
+	const wc = v.webContents;
+	const t = [];
+	if (/^(https?|file):\/\//i.test(params.linkURL || '')) {
+		t.push({ label: 'Открыть ссылку в новой вкладке', click: () => createTab(params.linkURL) });
+		t.push({ label: 'Копировать адрес ссылки', click: () => clipboard.writeText(params.linkURL) });
+		t.push({ type: 'separator' });
+	}
+	if (params.isEditable) {
+		const f = params.editFlags;
+		t.push({ label: 'Вырезать', role: 'cut', enabled: f.canCut }, { label: 'Копировать', role: 'copy', enabled: f.canCopy }, { label: 'Вставить', role: 'paste', enabled: f.canPaste }, { type: 'separator' });
+	} else if (params.selectionText) {
+		t.push({ label: 'Копировать', role: 'copy' }, { type: 'separator' });
+	}
+	const nav = wc.navigationHistory;
+	t.push({ label: 'Назад', enabled: nav.canGoBack(), click: () => nav.goBack() });
+	t.push({ label: 'Вперёд', enabled: nav.canGoForward(), click: () => nav.goForward() });
+	t.push({ label: 'Обновить', click: () => wc.reload() });
+	t.push({ label: 'На начальную страницу панели', click: () => wc.loadURL(p.url).catch(() => {}) });
+	t.push({ label: 'Открыть во вкладке', click: () => createTab(wc.getURL() || p.url) });
+	t.push({ type: 'separator' });
+	t.push({ label: 'Скрыть веб-панель', click: () => toggleWebPanel('') });
+	popupMenu(t);
+}
+
+ipcMain.on('webpanels-menu', (e) => fromToolbar0(e) && webPanelsMenu());
 
 // Разделённый экран: две обычные страницы рядом, a слева, b справа; ratio — доля левой
 let split = null;
@@ -1281,7 +1506,9 @@ function layout() {
 	for (const t of tabs) t.view.setBounds(boundsFor(t));
 	layoutSplit();
 	layoutSide();
+	layoutWebPanels();
 	layoutFind();
+	layoutPalette();
 	hideSuggest();
 }
 
@@ -1295,7 +1522,7 @@ function originOf(url) {
 }
 
 function persistable(url) {
-	return url.length <= 2048 && /^(https?|file|problet):\/\//i.test(url);
+	return url.length <= 2048 && /^(https?|file|problet|gemini|gopher):\/\//i.test(url);
 }
 
 function saveSession() {
@@ -1303,7 +1530,7 @@ function saveSession() {
 	sessionTimer = null;
 	const kept = tabs.filter((t) => !t.hidden && !t.incognito && persistable(t.pendingUrl || t.url));
 	store.setSession({
-		tabs: kept.map((t) => ({ url: t.pendingUrl || t.url, title: t.title, icon: t.icon, pinned: t.pinned, space: t.space })),
+		tabs: kept.map((t) => ({ url: t.pendingUrl || t.url, title: t.title, icon: t.icon, pinned: t.pinned, space: t.space, ...(t.container ? { container: t.container } : {}) })),
 		active: Math.max(0, kept.findIndex((t) => t.id === activeId)),
 		spaces,
 		space: currentSpace,
@@ -1324,6 +1551,8 @@ function setWindowTitle(tab) {
 function onNavigated(tab) {
 	if (!tabs.includes(tab)) return;
 	tab.url = tab.view.webContents.getURL();
+	share.navigated(tab);
+	if (!isShareView(tab)) share.unwatch(tab); // гость ушёл со страницы Share — отключаемся от сессии
 	sendTabs();
 	if (tab.id === activeId) sendState(true);
 	scheduleSession();
@@ -1336,10 +1565,10 @@ function wireTab(tab) {
 	wc.setWindowOpenHandler(({ url, disposition }) => {
 		// window.open с размерами окна (вход через Google и другие всплывающие окна) — настоящее окно: у него есть window.opener,
 		// страница получает его из window.open и закрывает сама. С «deny» сайт получал null и писал «всплывающее окно заблокировано»
-		if (disposition === 'new-window' && /^(https?:\/\/|about:blank$)/i.test(url)) {
+		if (disposition === 'new-window' && !tab.tor && /^(https?:\/\/|about:blank$)/i.test(url)) {
 			return { action: 'allow', overrideBrowserWindowOptions: { parent: win, autoHideMenuBar: true, backgroundColor: bgColor() } };
 		}
-		if (/^(https?|file):\/\//i.test(url)) createTab(url, { afterId: tab.id });
+		if (/^(https?|file|gemini|gopher):\/\//i.test(url)) createTab(url, { afterId: tab.id });
 		return { action: 'deny' };
 	});
 	wc.on('did-create-window', (child) => {
@@ -1355,6 +1584,10 @@ function wireTab(tab) {
 		if (win && !win.isDestroyed() && tabs.includes(tab) && tab.view.webContents === wc) closeTab(tab.id);
 	});
 	wc.on('before-input-event', hotkeys);
+	if (!tab.view.virtual) {
+		if (tab.muted) wc.setAudioMuted(true); // страницу заменили (выгрузка, внутренняя ↔ сайт) — звук остаётся выключенным
+		wc.on('audio-state-changed', () => alive() && sendTabs());
+	}
 	wc.on('enter-html-full-screen', () => { tab.htmlFs = true; });
 	wc.on('leave-html-full-screen', () => { tab.htmlFs = false; });
 	wc.on('context-menu', (_e, params) => showPageMenu(tab, params));
@@ -1389,7 +1622,7 @@ function wireTab(tab) {
 		if (!tab.title) tab.title = wc.getTitle();
 		onNavigated(tab);
 		if (tab.id === activeId) closeFind();
-		if (!tab.incognito) store.addVisit(wc.getURL(), wc.getTitle());
+		if (!tab.incognito && !smallWeb.gem.isSensitive(wc.getURL())) store.addVisit(wc.getURL(), wc.getTitle());
 	});
 	wc.on('did-navigate-in-page', () => onNavigated(tab));
 	wc.on('did-start-navigation', (details) => {
@@ -1405,6 +1638,7 @@ function wireTab(tab) {
 	wc.on('page-title-updated', (_e, title) => {
 		if (!alive()) return;
 		tab.title = title;
+		share.navigated(tab);
 		if (!tab.incognito) store.updateVisitTitle(wc.getURL(), title);
 		if (tab.id === activeId) setWindowTitle(tab);
 		sendTabs();
@@ -1412,7 +1646,8 @@ function wireTab(tab) {
 	});
 	wc.on('page-favicon-updated', (_e, icons) => {
 		if (!alive()) return;
-		tab.icon = icons[0] || '';
+		// Значок вкладки Tor панель грузила бы напрямую, в обход Tor: такие значки не показываем
+		tab.icon = tab.tor && !/^data:/i.test(icons[0] || '') ? '' : icons[0] || '';
 		if (!tab.incognito) icons.forEach(cache.addIcon);
 		if (tab.icon && !tab.incognito) {
 			if (iconByOrigin.size > 3000) iconByOrigin.clear();
@@ -1432,11 +1667,11 @@ function wireTab(tab) {
 	});
 	// Ссылка из инструментов разработчика («Открыть в новой вкладке»)
 	wc.on('devtools-open-url', (_e, url) => {
-		if (/^(https?|file):\/\//i.test(url)) createTab(url, { afterId: tab.id });
+		if (/^(https?|file|gemini|gopher):\/\//i.test(url)) createTab(url, { afterId: tab.id });
 	});
 	// Страница новой вкладки при загрузке забирает фокус себе: возвращаем его в адресную строку, чтобы можно было сразу печатать
 	wc.on('did-finish-load', () => {
-		if (settings().pageTranslate && !tab.translated && !tab.translateOff) translator.start(tab, translateTarget());
+		if (settings().pageTranslate && !tab.tor && !tab.translated && !tab.translateOff) translator.start(tab, translateTarget());
 		if (!tab.incognito) addons.emit('tabUpdated', { id: tab.id, url: wc.getURL(), title: wc.getTitle() });
 		if (tab.id === activeId && isNewTab(wc.getURL()) && !parental.check(wc.getURL()) && Date.now() - tab.created < 5000 && win && win.isFocused()) focusAddress();
 	});
@@ -1524,11 +1759,31 @@ function wireTab(tab) {
 			toVirtual(url);
 		});
 	}
-	wc.on('will-redirect', (e, url) => { if (handOver(url)) e.preventDefault(); });
-	wc.on('will-navigate', (e, url) => { if (handOver(url)) e.preventDefault(); });
+	// Ссылка или перенаправление на .onion из обычной вкладки открывается во вкладке Tor
+	const toTor = (e, url) => {
+		if (tab.tor || !isOnion(url) || e.isMainFrame === false) return false;
+		e.preventDefault();
+		setImmediate(() => openTor(url, { afterId: tab.id }));
+		return true;
+	};
+	wc.on('will-redirect', (e, url) => { if (!toTor(e, url) && handOver(url)) e.preventDefault(); });
+	wc.on('will-navigate', (e, url) => { if (!toTor(e, url) && handOver(url)) e.preventDefault(); });
+	// Переход по ссылке Problet Share на странице: вместо сайта сервера — вкладка гостя
+	wc.on('will-navigate', (e, url) => {
+		if (e.isMainFrame === false || e.defaultPrevented) return;
+		const target = share.linkTarget(url);
+		if (!target) return;
+		e.preventDefault();
+		setImmediate(() => alive() && tab.view.webContents.loadURL(target).catch(() => {}));
+	});
 	wc.on('did-fail-load', (_e, code, description, url, isMainFrame) => {
 		if (!isMainFrame || code === -3) return;
 		if (handOver(url)) return;
+		// Tor ещё подключается или упал: вместо ошибки прокси — страница состояния, она сама откроет адрес, когда Tor будет готов
+		if (tab.tor && /^https?:/i.test(url) && (!tor.ready || code === -130 || code === -115)) {
+			wc.loadURL(torPageUrl(url)).catch(() => {});
+			return;
+		}
 		const insecure = settings().httpsOnly && adblock.httpsFallback(url);
 		if (insecure) {
 			wc.loadURL(insecure).catch(() => {});
@@ -1563,27 +1818,36 @@ function defaultSpaceFor(url) {
 }
 
 function createTab(url, opts = {}) {
+	if (url) url = share.linkTarget(url) || url;
 	if (!opts.space && !opts.afterId) {
 		const space = defaultSpaceFor(url);
 		if (space) opts = { ...opts, space };
 	}
-	// Вкладка, открытая из вкладки инкогнито, тоже инкогнито
+	// Вкладка, открытая из вкладки инкогнито, тоже инкогнито, а из вкладки Tor — тоже Tor
 	if (opts.incognito === undefined && opts.afterId) {
 		const from = tabs.find((t) => t.id === opts.afterId);
-		if (from && from.incognito) opts = { ...opts, incognito: true };
+		if (from && from.incognito) opts = { ...opts, incognito: true, tor: from.tor || opts.tor };
 	}
+	// Вкладка, открытая из вкладки контейнера, остаётся в том же контейнере
+	if (opts.container === undefined && opts.afterId) {
+		const from = tabs.find((t) => t.id === opts.afterId);
+		if (from && from.container) opts = { ...opts, container: from.container };
+	}
+	if (opts.tor) opts = { ...opts, incognito: true };
+	else if (isOnion(url)) opts = { ...opts, incognito: true, tor: true };
 	// В пространстве-инкогнито новые вкладки тоже инкогнито
 	if (opts.incognito === undefined && !opts.hidden && spaceFlag(spaceOf(opts), 'incognito')) opts = { ...opts, incognito: true };
+	if (opts.container && (opts.incognito || !containerOf(opts.container))) opts = { ...opts, container: '' }; // у инкогнито своя сессия, удалённого контейнера нет
 	// Свитч «Не открывать вторую идентичную вкладку»: вместо новой переходим в уже открытую с тем же адресом в текущем пространстве (при общем списке — среди всех)
 	if (settings().noDuplicateTabs && url && !opts.lazy && !opts.hidden && !opts.duplicate && !startingUp) {
-		const same = tabs.find((t) => !t.hidden && (settings().spacesMerged || t.space === currentSpace) && !!t.incognito === !!opts.incognito && sameUrl(t.pendingUrl || t.url, url));
+		const same = tabs.find((t) => !t.hidden && (settings().spacesMerged || t.space === currentSpace) && !!t.incognito === !!opts.incognito && !!t.tor === !!opts.tor && (t.container || '') === (opts.container || '') && sameUrl(t.pendingUrl || t.url, url));
 		if (same) {
 			activateTab(same.id);
 			return same;
 		}
 	}
-	const view = !opts.incognito && !opts.real && vtab.isVirtualUrl(url || '') ? new vtab.VirtualView(vhost) : newRealView({ incognito: !!opts.incognito });
-	const tab = { id: nextTabId++, view, title: opts.title || '', url: url || '', icon: opts.icon || '', loading: false, pendingUrl: null, pinned: !!opts.pinned, incognito: !!opts.incognito, space: spaceOf(opts), hidden: !!opts.hidden, created: Date.now(), lastActive: Date.now(), frozen: false, backSegs: [], fwdSegs: [], extOwned: !!opts.extOwned };
+	const view = !opts.incognito && !opts.real && vtab.isVirtualUrl(url || '') ? new vtab.VirtualView(vhost) : newRealView({ incognito: !!opts.incognito, tor: !!opts.tor, container: opts.container || '' });
+	const tab = { id: nextTabId++, view, title: opts.title || '', url: url || '', icon: opts.icon || '', loading: false, pendingUrl: null, pinned: !!opts.pinned, incognito: !!opts.incognito, tor: !!opts.tor, container: opts.container || '', space: spaceOf(opts), hidden: !!opts.hidden, created: Date.now(), lastActive: Date.now(), frozen: false, backSegs: [], fwdSegs: [], extOwned: !!opts.extOwned };
 
 	let index = tabs.length;
 	if (opts.afterId) {
@@ -1605,7 +1869,9 @@ function createTab(url, opts = {}) {
 		tab.pendingUrl = url;
 		tab.frozen = 'discarded';
 	}
+	else if (tab.tor && !tor.ready && /^(https?|gemini|gopher):/i.test(url || '')) view.webContents.loadURL(torPageUrl(url)).catch(() => {});
 	else if (url) view.webContents.loadURL(url).catch(() => {});
+	if (tab.tor) startTor();
 
 	log('новая вкладка', tab.id, url, tab.hidden ? 'без панели' : '', 'пространство', tab.space);
 	if (!tab.incognito) addons.emit('tabCreated', { id: tab.id, url: url || '' });
@@ -1627,7 +1893,7 @@ function activateTab(id) {
 		return;
 	}
 	hideSuggest();
-	if (tab.id !== activeId) { closeFind(); closePanel(); }
+	if (tab.id !== activeId) { closeFind(); closePanel(); closePalette(false); }
 	if (!settings().spacesMerged) currentSpace = tab.space;
 	if (!tab.hidden) spaceActive[tab.space] = tab.id;
 	const prev = activeTab();
@@ -1684,7 +1950,7 @@ async function thawTab(tab) {
 
 function canFreeze(tab) {
 	const wc = tab.view.webContents;
-	return tab.id !== activeId && !tab.hidden && !tab.frozen && !!wc && !wc.isDestroyed() && /^(https?|file):/i.test(wc.getURL()) && !wc.isCurrentlyAudible() && !wc.isLoading() && !wc.debugger.isAttached();
+	return tab.id !== activeId && !tab.hidden && !tab.frozen && !share.isShared(tab) && !!wc && !wc.isDestroyed() && /^(https?|file):/i.test(wc.getURL()) && !wc.isCurrentlyAudible() && !wc.isLoading() && !wc.debugger.isAttached();
 }
 
 async function freezeTab(tab, by) {
@@ -1824,14 +2090,14 @@ const CLOSED_LIMIT = 15;
 function rememberClosed(tab) {
 	const url = tab.pendingUrl || tab.view.webContents.getURL() || tab.url;
 	if (!url || url === NEWTAB || url.startsWith('view-source:')) return;
-	closedTabs.push({ url, title: tab.title, icon: tab.icon, pinned: tab.pinned });
+	closedTabs.push({ url, title: tab.title, icon: tab.icon, pinned: tab.pinned, container: tab.container || '' });
 	if (closedTabs.length > CLOSED_LIMIT) closedTabs.shift();
 }
 
 function reopenTab(index) {
 	const i = Number.isInteger(index) ? index : closedTabs.length - 1;
 	const [item] = closedTabs.splice(i, 1);
-	if (item) createTab(item.url, { title: item.title, icon: item.icon, pinned: item.pinned });
+	if (item) createTab(item.url, { title: item.title, icon: item.icon, pinned: item.pinned, container: item.container || '' });
 }
 
 function closeTab(id) {
@@ -1845,11 +2111,15 @@ function closeTab(id) {
 	if (!tab.incognito) addons.emit('tabClosed', { id: tab.id });
 	dropFrozenFile(tab);
 	pwOffers.delete(tab.id);
-	const lastIncognito = tab.incognito && !tabs.some((t) => t.incognito);
+	share.closed(tab);
+	if (tab.autoRefresh) clearInterval(tab.autoRefresh.timer);
+	const lastIncognito = tab.incognito && !tab.tor && !tabs.some((t) => t.incognito && !t.tor);
+	const lastTor = tab.tor && !tabs.some((t) => t.tor);
 	if (!tab.view.virtual) win.contentView.removeChildView(tab.view);
 	const dying = tab.view.webContents;
 	if (dying && !dying.isDestroyed()) dying.close();
 	if (lastIncognito) wipeIncognito();
+	if (lastTor) stopTor();
 	if (!tabs.length) {
 		win.close();
 		return;
@@ -1963,6 +2233,7 @@ function openStartupTabs() {
 		icon: item.icon,
 		pinned: !!item.pinned,
 		space: item.space,
+		container: item.container || '',
 	}));
 	startingUp = false;
 	// Тайлинг прошлой сессии: обе вкладки на месте, значит, они снова рядом
@@ -2493,7 +2764,7 @@ const ACTION_RUN = {
 	},
 	translate: () => {
 		const tab = activeTab();
-		if (tab) translator.toggle(tab, translateTarget());
+		if (tab && !tab.tor) translator.toggle(tab, translateTarget()); // перевод идёт мимо Tor, во вкладках Tor его нет
 	},
 	readAloud: () => {
 		if (reader.active()) reader.stop();
@@ -2545,12 +2816,22 @@ const ACTION_RUN = {
 	zoomReset: () => zoomReset(),
 	screenshot: () => screenshotPage(),
 	incognito: () => openIncognito(),
+	torTab: () => openTor(),
 	print: () => printPage(),
 	pdf: () => pdfPage(),
 	reopenTab: () => reopenTab(),
 	tabsMenu: () => showTabsMenu(),
 	source: () => viewSource(),
 	devtools: () => toggleDevTools(),
+	palette: () => openPalette(),
+	installApp: () => installWebApp(activeTab()),
+	muteTab: () => {
+		const tab = activeTab();
+		if (tab && !tab.view.virtual) setTabMuted(tab, !tabAudio(tab).muted);
+	},
+	qrCode: () => openQr(),
+	share: () => openPanel('share', null),
+	webPanel: () => toggleLastWebPanel(),
 };
 
 function hotkeyMap() {
@@ -2763,6 +3044,7 @@ function viewSource() {
 }
 
 function toggleDevTools() {
+	if (isShareView(activeTab())) return; // гостю Problet Share инструменты разработчика не открываются
 	const wc = activeContents();
 	if (!wc) return;
 	if (wc.isDevToolsOpened()) wc.closeDevTools();
@@ -2914,6 +3196,576 @@ ipcMain.on('find-close', (e) => {
 	if (findView && e.sender === findView.webContents) closeFind();
 });
 
+// ---------- Палитра команд (Ctrl+K) ----------
+// Одна строка ищет открытые вкладки всех пространств, веб-приложения, команды браузера (список горячих клавиш и свои кнопки),
+// разделы настроек, закладки и историю. Слой поверх страниц, как поиск по странице; подбор результатов — palette-search.js
+
+const PALETTE_WIDTH = 640;
+const PALETTE_MIN_HEIGHT = 58;
+let paletteOpen = false;
+let paletteReady = false;
+let paletteTimer = null;
+let paletteHeight = 420;
+let paletteActions = new Map(); // ключ строки -> что сделать при выборе
+
+// Разделы настроек по порядку, как на странице (номер раздела открывает problet://settings/?cat=N)
+let settingsSections = null;
+function settingsSectionList() {
+	if (!settingsSections) {
+		settingsSections = [];
+		try {
+			const html = fs.readFileSync(path.join(__dirname, 'pages', 'settings.html'), 'utf8');
+			for (const m of html.matchAll(/<section[^>]*>\s*<h2>([^<]+)<\/h2>/g)) settingsSections.push(m[1].trim());
+		} catch (e) { log('не прочитал разделы настроек', e); }
+	}
+	return settingsSections;
+}
+
+function openSettingsSection(title) {
+	openSettingsAt(Math.max(0, settingsSectionList().indexOf(title)));
+}
+
+function openSettingsAt(index) {
+	const url = 'problet://settings/?cat=' + index;
+	if (settings().settingsAsTab) {
+		const existing = tabs.find((t) => (settings().spacesMerged || t.space === currentSpace) && (t.pendingUrl || t.url).startsWith('problet://settings'));
+		if (existing) {
+			activateTab(existing.id);
+			loadInActive(url);
+		} else createTab(url);
+		return;
+	}
+	navigate(url);
+}
+
+// Команды палитры: всё из списка горячих клавиш (кроме самой палитры и запасных сочетаний) и свои кнопки, с текущим сочетанием
+const PALETTE_SKIP = new Set(['palette', 'nextTab2', 'prevTab2', 'reload2']);
+function paletteCommands() {
+	const keys = new Map([...hotkeyMap()].map(([combo, id]) => [id, combo]));
+	const list = accel.ACTIONS.filter((a) => !PALETTE_SKIP.has(a.id)).map((a) => ({ id: a.id, title: tr(a.label), keys: keys.get(a.id) || '', icon: 'bolt' }));
+	if (!safeMode) for (const c of settings().customButtons) list.push({ id: c.id, title: c.name, sub: tr('своя кнопка'), keys: keys.get(c.id) || '', icon: 'bolt' });
+	return list;
+}
+
+function paletteSources(query) {
+	const spaceName = (id) => (spaces.length > 1 ? (spaces.find((x) => x.id === id) || {}).name || '' : '');
+	const shortUrl = (u) => String(u || '').replace(/^https?:\/\//, '').replace(/\/$/, '').slice(0, 120);
+	const iconOf = (url, own) => (own && !/^problet:/.test(own) ? own : internalIcon(url || '') || iconByOrigin.get(originOf(url || '')) || '');
+	const src = {
+		tabs: tabs.filter((t) => !t.hidden).map((t) => {
+			const url = t.pendingUrl || t.url || '';
+			const space = spaceName(t.space);
+			return { id: t.id, title: (/^problet:/.test(url) ? tr(tabTitle(t)) : tabTitle(t)) || tr('Новая вкладка'), sub: (space ? space + ' · ' : '') + (isNewTab(url) ? '' : shortUrl(url)), img: iconOf(url, t.icon), icon: t.tor ? 'tor' : t.incognito ? 'incognito' : 'globe', lastActive: t.id === activeId ? Infinity : t.lastActive };
+		}),
+		apps: webapps.list().map((a) => ({ id: a.id, title: a.name, sub: shortUrl(a.url), img: webapps.iconUrl(a), icon: 'globe' })),
+		commands: paletteCommands(),
+		settings: settingsSectionList().map((title, i) => ({ id: i, title: tr(title), sub: tr('Настройки'), icon: 'settings' })),
+		bookmarks: [],
+		history: [],
+	};
+	const q = String(query || '').trim();
+	if (q) {
+		src.bookmarks = store.bookmarksState().bookmarks.filter((b) => b.url).map((b) => ({ id: b.id, url: b.url, title: b.title || shortUrl(b.url), sub: shortUrl(b.url), img: iconOf(b.url, b.icon), icon: 'star' }));
+		// История: кандидаты по словам запроса и по тем же словам в другой раскладке, порядок наводит palette-search
+		const seen = new Set();
+		for (const v of [...store.searchVisits(q, 40), ...store.searchVisits(paletteSearch.swapLayout(q), 40)]) {
+			if (seen.has(v.url)) continue;
+			seen.add(v.url);
+			src.history.push({ id: 'h' + seen.size, url: v.url, title: v.title || shortUrl(v.url), sub: shortUrl(v.url), img: iconOf(v.url), icon: 'history' });
+		}
+	}
+	return src;
+}
+
+function paletteResults(query) {
+	const items = paletteSearch.build(paletteSources(query), query);
+	paletteActions = new Map();
+	const out = items.map((x) => {
+		const key = x.kind + ':' + x.id;
+		paletteActions.set(key, x);
+		return { key, kind: x.kind, group: tr(x.group), title: x.title, sub: x.sub || '', img: x.img || '', icon: x.icon || '', keys: x.keys || '' };
+	});
+	return out;
+}
+
+function runPaletteItem(x) {
+	if (x.kind === 'tab') activateTab(x.id);
+	else if (x.kind === 'app') openWebApp(x.id);
+	else if (x.kind === 'setting') openSettingsAt(x.id);
+	else if (x.kind === 'bookmark') openBookmarkUrl(x.url);
+	else if (x.kind === 'history') {
+		const tab = activeTab();
+		if (tab && tab.view.virtual && !isNewTab(tab.url)) createTab(x.url); // внутреннюю страницу не заменяем
+		else loadInActive(x.url);
+	} else if (x.kind === 'command') {
+		if (String(x.id).startsWith('cb:')) runCustom(x.id);
+		else if (ACTION_RUN[x.id]) ACTION_RUN[x.id]();
+	}
+}
+
+function layoutPalette() {
+	if (!paletteView || !win) return;
+	const [w, h] = contentSize();
+	const width = Math.min(uiPx(PALETTE_WIDTH), Math.max(200, w - 24));
+	const top = insets().top + uiPx(40);
+	const height = Math.max(uiPx(PALETTE_MIN_HEIGHT), Math.min(uiPx(paletteHeight), h - top - 16));
+	paletteView.setBounds({ x: Math.round((w - width) / 2), y: top, width, height });
+}
+
+function showPalette() {
+	hideSuggest();
+	closePanel();
+	layoutPalette();
+	win.contentView.addChildView(paletteView); // поверх страниц и остальных слоёв
+	paletteView.setVisible(true);
+	paletteView.webContents.send('palette:open');
+	focusWc(paletteView.webContents);
+}
+
+function openPalette() {
+	if (!win) return;
+	if (paletteOpen) return closePalette(true); // та же клавиша закрывает
+	clearTimeout(paletteTimer);
+	paletteOpen = true;
+	if (!paletteView) {
+		paletteView = createLayer('preload-palette.js', 'palette.html');
+		paletteReady = false;
+		const mine = paletteView;
+		mine.webContents.on('before-input-event', (event, input) => {
+			// Сочетание палитры внутри неё самой закрывает её
+			if (input.type !== 'keyDown') return;
+			const combo = accel.fromEvent({ key: input.key, ctrl: input.control, meta: input.meta, alt: input.alt, shift: input.shift });
+			if (combo && hotkeyMap().get(combo) === 'palette') {
+				event.preventDefault();
+				closePalette(true);
+			}
+		});
+		mine.webContents.once('did-finish-load', () => {
+			if (paletteView !== mine) return;
+			paletteReady = true;
+			if (paletteOpen) showPalette();
+		});
+	}
+	if (paletteReady) showPalette();
+}
+
+// refocus: вернуть фокус странице (Esc, выбор строки); при уходе фокуса на другое место его не трогаем
+function closePalette(refocus) {
+	if (!paletteOpen) return;
+	paletteOpen = false;
+	if (paletteView) paletteView.setVisible(false);
+	clearTimeout(paletteTimer);
+	paletteTimer = setTimeout(() => {
+		if (paletteOpen) return;
+		destroyLayer(paletteView);
+		paletteView = null;
+		paletteReady = false;
+	}, LAYER_IDLE_MS);
+	if (refocus) {
+		const wc = activeContents();
+		if (wc) focusWc(wc);
+	}
+}
+
+const fromPalette = (e) => !!paletteView && e.sender === paletteView.webContents;
+ipcMain.on('palette:query', (e, text) => {
+	if (!fromPalette(e) || typeof text !== 'string') return;
+	const query = text.slice(0, 200);
+	e.sender.send('palette:results', { query: text, items: paletteResults(query) });
+});
+ipcMain.on('palette:pick', (e, key) => {
+	if (!fromPalette(e) || !paletteOpen) return;
+	const x = paletteActions.get(String(key));
+	if (!x) return;
+	closePalette(true);
+	try {
+		runPaletteItem(x);
+	} catch (err) {
+		log('палитра: команда не выполнилась', x.kind, x.id, err);
+	}
+});
+ipcMain.on('palette:close', (e, refocus) => {
+	if (fromPalette(e)) closePalette(refocus !== false);
+});
+ipcMain.on('palette:size', (e, h) => {
+	if (!fromPalette(e) || !Number.isFinite(h)) return;
+	paletteHeight = Math.max(PALETTE_MIN_HEIGHT, Math.min(Math.round(h), 600));
+	layoutPalette();
+});
+
+// ---------- Веб-приложения ----------
+// Сайт ставится отдельным окном без вкладок и адресной строки, со своим значком и ярлыком в системе (webapps.js).
+// Адреса того же сайта остаются в окне приложения, остальные открываются вкладкой в обычном окне Problet
+
+const appWins = new Map(); // id приложения -> окно
+let appQuitting = false;
+app.on('before-quit', () => {
+	appQuitting = true;
+	share.shutdown(); // сессии Share заканчиваются вместе с браузером, гости видят «хост закрыл»
+});
+
+// Данные для значка и названия: манифест сайта, значки из <link>, название приложения
+const APP_INFO_JS = `(() => {
+	const abs = (h) => { try { return new URL(h, location.href).href; } catch (e) { return ''; } };
+	const icons = [...document.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"], link[rel="apple-touch-icon-precomposed"], link[rel="shortcut icon"]')]
+		.map((l) => ({ href: abs(l.getAttribute('href') || ''), sizes: l.getAttribute('sizes') || '', apple: /apple/.test(l.rel) })).filter((x) => x.href);
+	const meta = (n) => { const m = document.querySelector('meta[name="' + n + '"]'); return m ? m.content || '' : ''; };
+	const man = document.querySelector('link[rel="manifest"]');
+	return { url: location.href, title: document.title, appName: meta('application-name') || meta('apple-mobile-web-app-title'), manifest: man ? abs(man.getAttribute('href') || '') : '', icons };
+})()`;
+
+const iconSize = (sizes) => Math.max(0, ...String(sizes || '').split(/\s+/).map((x) => (/^any$/i.test(x) ? 512 : Number((/^(\d+)x\d+$/i.exec(x) || [])[1]) || 0)));
+
+// Картинку любого формата, который понимает Chromium (PNG, ICO, SVG, WebP), рисуем в квадрат 256×256 на панели браузера;
+// без картинки — первая буква названия на цветном квадрате
+function rasterizeIcon(dataUrl, letter, color) {
+	const code = `(async () => {
+		const c = document.createElement('canvas');
+		c.width = c.height = 256;
+		const x = c.getContext('2d');
+		const src = ${JSON.stringify(dataUrl || '')};
+		if (src) {
+			const img = new Image();
+			img.src = src;
+			try { await img.decode(); } catch (e) { return null; }
+			const w = img.naturalWidth || 256, h = img.naturalHeight || 256;
+			if (w < 8 || h < 8) return null;
+			const k = Math.min(256 / w, 256 / h);
+			x.imageSmoothingQuality = 'high';
+			x.drawImage(img, (256 - w * k) / 2, (256 - h * k) / 2, w * k, h * k);
+			return { png: c.toDataURL('image/png'), size: Math.min(w, h) };
+		}
+		x.fillStyle = ${JSON.stringify(color || '#5b6fb8')};
+		x.beginPath();
+		x.roundRect(8, 8, 240, 240, 52);
+		x.fill();
+		x.fillStyle = '#ffffff';
+		x.font = '600 140px system-ui, sans-serif';
+		x.textAlign = 'center';
+		x.textBaseline = 'middle';
+		x.fillText(${JSON.stringify(letter || '?')}, 128, 138);
+		return { png: c.toDataURL('image/png'), size: 256 };
+	})()`;
+	return win.webContents.executeJavaScript(code, true);
+}
+
+async function fetchAsDataUrl(ses, url) {
+	if (/^data:image\//i.test(url)) return url;
+	if (!/^https?:/i.test(url)) return '';
+	const ctrl = new AbortController();
+	const timer = setTimeout(() => ctrl.abort(), 8000);
+	try {
+		const r = await ses.fetch(url, { signal: ctrl.signal });
+		if (!r.ok) return '';
+		const buf = Buffer.from(await r.arrayBuffer());
+		if (!buf.length || buf.length > 4 * 1024 * 1024) return '';
+		let type = (r.headers.get('content-type') || '').split(';')[0].trim();
+		if (!/^image\//.test(type)) type = /\.svg(\?|$)/i.test(url) ? 'image/svg+xml' : /\.ico(\?|$)/i.test(url) ? 'image/x-icon' : 'image/png';
+		return 'data:' + type + ';base64,' + buf.toString('base64');
+	} catch (e) {
+		return '';
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+// Название, начальный адрес и значок PNG 256×256 для установки страницы вкладки
+async function webAppDraft(tab) {
+	const wc = tab.view.webContents;
+	const ses = wc.session;
+	const info = await wc.executeJavaScriptInIsolatedWorld(990, [{ code: APP_INFO_JS }]).catch(() => null) || { url: wc.getURL(), title: tab.title, icons: [] };
+	let name = info.appName || '';
+	let start = wc.getURL();
+	const cands = [];
+	if (info.manifest && /^https?:/i.test(info.manifest)) {
+		try {
+			const ctrl = new AbortController();
+			const timer = setTimeout(() => ctrl.abort(), 8000);
+			const r = await ses.fetch(info.manifest, { signal: ctrl.signal });
+			clearTimeout(timer);
+			const m = r.ok ? JSON.parse(await r.text()) : null;
+			if (m && typeof m === 'object') {
+				name = String(m.short_name || m.name || '').trim() || name;
+				if (m.start_url) {
+					const su = new URL(String(m.start_url), info.manifest);
+					if (su.origin === new URL(start).origin) start = su.href;
+				}
+				for (const i of Array.isArray(m.icons) ? m.icons : []) {
+					if (!i || !i.src) continue;
+					const purpose = String(i.purpose || 'any');
+					cands.push({ href: new URL(String(i.src), info.manifest).href, size: iconSize(i.sizes), rank: /any/.test(purpose) ? 3 : 1 });
+				}
+			}
+		} catch (e) { log('манифест сайта не прочитан', info.manifest, String(e)); }
+	}
+	for (const i of info.icons) cands.push({ href: i.href, size: iconSize(i.sizes) || (i.apple ? 180 : 0), rank: 2 });
+	if (tab.icon && /^(https?|data):/i.test(tab.icon)) cands.push({ href: tab.icon, size: 0, rank: 0 });
+	try {
+		cands.push({ href: new URL('/favicon.ico', start).href, size: 0, rank: 0 });
+	} catch (e) { /* без адреса */ }
+	// Сначала большие значки «для любых целей», маски — после них
+	cands.sort((a, b) => (b.size >= 128) - (a.size >= 128) || b.rank - a.rank || b.size - a.size);
+	name = (name || info.title || tab.title || new URL(start).hostname).trim();
+	let best = null;
+	const tried = new Set();
+	for (const c of cands) {
+		if (tried.has(c.href) || tried.size >= 6) continue;
+		tried.add(c.href);
+		const data = await fetchAsDataUrl(ses, c.href);
+		if (!data) continue;
+		const r = await rasterizeIcon(data).catch(() => null);
+		if (r && (!best || r.size > best.size)) best = r;
+		if (best && best.size >= 128) break;
+	}
+	if (!best) best = await rasterizeIcon('', (/[\p{L}\p{N}]/u.exec(name) || ['?'])[0].toUpperCase(), accentColor(settings().accent));
+	const png = best && best.png ? Buffer.from(best.png.split(',')[1], 'base64') : null;
+	return { name: name.slice(0, 60), url: start, png };
+}
+
+// Чем ярлык запускает Problet: скрипт AppImage (передаёт команду уже запущенному браузеру), сама программа или Electron с папкой исходников
+function appLaunch() {
+	const post = process.argv.filter((a) => /^--user-data-dir=/.test(a));
+	if (process.platform === 'linux' && process.env.APPIMAGE) {
+		const script = require('./desktop').writeOpenScript(process.env.APPIMAGE, app.getPath('userData'), os.homedir());
+		return { exe: script, pre: [], post };
+	}
+	if (app.isPackaged) return { exe: process.execPath, pre: [], post };
+	return { exe: process.execPath, pre: [app.getAppPath()], post };
+}
+
+function appShortcutEnv(a) {
+	const desk = settings().webappDesktop ? app.getPath('desktop') : '';
+	if (process.platform === 'win32') {
+		const base = nativeImage.createFromPath(webapps.iconPath(a));
+		const pngs = base.isEmpty() ? [] : [256, 48, 32, 16].map((size) => ({ size, data: size === 256 ? base.toPNG() : base.resize({ width: size, height: size, quality: 'best' }).toPNG() }));
+		return { platform: 'win32', desktopDir: desk, startMenuDir: path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs'), writeShortcutLink: (p, op, o) => shell.writeShortcutLink(p, op, o), pngs };
+	}
+	if (process.platform === 'linux') return { platform: 'linux', dataHome: process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), desktopDir: desk };
+	return { platform: process.platform };
+}
+
+function makeAppShortcuts(a) {
+	if (headless.enabled) return [];
+	try {
+		return webapps.createShortcuts(a, appLaunch(), appShortcutEnv(a));
+	} catch (e) {
+		log('ярлык приложения не создан', a.id, e);
+		return [];
+	}
+}
+
+let installing = false;
+async function installWebApp(tab) {
+	const say = (title, body) => {
+		if (Notification.isSupported()) new Notification({ title: tr(title), body: body || '', silent: true }).show();
+	};
+	if (!tab || tab.view.virtual || !/^https?:/i.test(tab.view.webContents.getURL())) return say('Установить как приложение можно только сайт');
+	if (tab.incognito) return say('Из режима инкогнито сайт не устанавливается');
+	if (installing) return;
+	installing = true;
+	try {
+		const draft = await webAppDraft(tab);
+		const same = webapps.list().find((x) => x.url === draft.url);
+		if (same) {
+			openWebApp(same.id);
+			return;
+		}
+		const a = webapps.add(draft);
+		makeAppShortcuts(a);
+		log('установлено веб-приложение', a.id, a.url);
+		store.notify('webapps');
+		openWebApp(a.id);
+		say('Сайт установлен как приложение', a.name);
+	} catch (e) {
+		log('веб-приложение не установлено', e);
+		say('Сайт не установлен как приложение', tr(String(e.message || e)));
+	} finally {
+		installing = false;
+	}
+}
+
+// Ссылка из окна приложения на другой сайт: вкладка в обычном окне (окно показываем, если оно спрятано)
+// Окно браузера могло быть спрятано, пока открыты только приложения: показываем его (без вкладок — с новой вкладкой)
+function revealMain(withTab = true) {
+	if (!win || win.isDestroyed()) return;
+	if (!win.isVisible() && !headless.enabled) showWindow();
+	if (win.isMinimized()) win.restore();
+	if (withTab && !tabs.length) createTab();
+}
+
+function openInBrowser(url) {
+	if (!win || win.isDestroyed()) return;
+	revealMain(false);
+	createTab(url);
+	win.focus();
+}
+
+function showAppMenu(a, w, params) {
+	const wc = w.webContents;
+	const t = [];
+	const item = (label, click, enabled = true) => t.push({ label, click, enabled });
+	const sep = () => {
+		if (t.length && t[t.length - 1].type !== 'separator') t.push({ type: 'separator' });
+	};
+	if (/^https?:/i.test(params.linkURL || '')) {
+		item('Открыть ссылку в Problet', () => openInBrowser(params.linkURL));
+		item('Копировать адрес ссылки', () => clipboard.writeText(params.linkURL));
+		sep();
+	}
+	if (params.isEditable) {
+		const f = params.editFlags;
+		t.push({ label: 'Отменить', role: 'undo', enabled: f.canUndo }, { label: 'Повторить', role: 'redo', enabled: f.canRedo });
+		sep();
+		t.push({ label: 'Вырезать', role: 'cut', enabled: f.canCut }, { label: 'Копировать', role: 'copy', enabled: f.canCopy }, { label: 'Вставить', role: 'paste', enabled: f.canPaste }, { label: 'Выделить всё', role: 'selectAll', enabled: f.canSelectAll });
+		sep();
+	} else if (params.selectionText) {
+		t.push({ label: 'Копировать', role: 'copy' });
+		sep();
+	}
+	item('Назад', () => wc.navigationHistory.goBack(), wc.navigationHistory.canGoBack());
+	item('Вперёд', () => wc.navigationHistory.goForward(), wc.navigationHistory.canGoForward());
+	item('Обновить', () => wc.reload());
+	sep();
+	item('Открыть в Problet', () => openInBrowser(wc.getURL()));
+	item('Копировать адрес страницы', () => clipboard.writeText(wc.getURL()));
+	sep();
+	item('Удалить приложение', () => removeWebApp(a.id));
+	Menu.buildFromTemplate(t).popup({ window: w });
+}
+
+// Клавиши окна приложения: те же сочетания, что назначены в настройках, для того, что в нём имеет смысл
+function appHotkeys(w, event, input) {
+	if (input.type !== 'keyDown') return;
+	const combo = accel.fromEvent({ key: input.key, ctrl: input.control, meta: input.meta, alt: input.alt, shift: input.shift });
+	const id = combo && hotkeyMap().get(combo);
+	const wc = w.webContents;
+	const run = {
+		reload: () => wc.reload(),
+		reload2: () => wc.reload(),
+		back: () => wc.navigationHistory.canGoBack() && wc.navigationHistory.goBack(),
+		forward: () => wc.navigationHistory.canGoForward() && wc.navigationHistory.goForward(),
+		zoomIn: () => wc.setZoomLevel(Math.min(wc.getZoomLevel() + 0.5, 9)),
+		zoomOut: () => wc.setZoomLevel(Math.max(wc.getZoomLevel() - 0.5, -8)),
+		zoomReset: () => wc.setZoomLevel(0),
+		closeTab: () => w.close(),
+		devtools: () => wc.toggleDevTools(),
+	}[id];
+	if (!run) return;
+	event.preventDefault();
+	run();
+}
+
+function maybeQuitAfterApps() {
+	if (appWins.size || !win || win.isDestroyed()) return;
+	if (!win.isVisible()) app.quit(); // окно браузера спрятано (или ещё не показывалось): без приложений Problet закрывается
+}
+
+function openWebApp(id) {
+	const a = webapps.get(id);
+	if (!a || !win || win.isDestroyed()) return null;
+	const open = appWins.get(id);
+	if (open && !open.isDestroyed()) {
+		if (open.isMinimized()) open.restore();
+		open.show();
+		open.focus();
+		return open;
+	}
+	const b = a.bounds;
+	const onScreen = b && screen.getAllDisplays().some((d) => b.x < d.workArea.x + d.workArea.width - 40 && b.x + b.width > d.workArea.x + 40 && b.y >= d.workArea.y - 20 && b.y < d.workArea.y + d.workArea.height - 40);
+	const icon = nativeImage.createFromPath(webapps.iconPath(a));
+	const w = new BrowserWindow({
+		width: b ? b.width : 1100,
+		height: b ? b.height : 760,
+		...(onScreen ? { x: b.x, y: b.y } : {}),
+		minWidth: 360,
+		minHeight: 300,
+		backgroundColor: bgColor(),
+		show: false,
+		title: a.name,
+		autoHideMenuBar: true,
+		...(icon.isEmpty() ? {} : { icon }),
+		webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+	});
+	w.removeMenu();
+	if (!icon.isEmpty()) setImmediate(() => { if (!w.isDestroyed()) w.setIcon(icon); }); // общий обработчик новых окон ставит значок Problet
+	if (process.platform === 'win32') {
+		try {
+			const ico = path.join(path.dirname(webapps.iconPath(a)), a.id + '.ico');
+			w.setAppDetails({ appId: 'Problet.App.' + a.id, ...(fs.existsSync(ico) ? { appIconPath: ico, appIconIndex: 0 } : {}), relaunchCommand: [process.execPath, ...appLaunch().pre, '--problet-app=' + a.id, ...appLaunch().post].map((x) => '"' + x + '"').join(' '), relaunchDisplayName: a.name });
+		} catch (e) { log('свойства окна приложения', e); }
+	}
+	appWins.set(id, w);
+	const wc = w.webContents;
+	const outside = (url) => !webapps.inScope(a, url);
+	wc.setWindowOpenHandler(({ url, disposition }) => {
+		// Всплывающее окно (вход через другой сайт и т.п.) остаётся окном со связью с приложением; новые вкладки — в браузер
+		if (disposition === 'new-window' && /^https?:/i.test(url)) return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, backgroundColor: bgColor() } };
+		if (/^(https?|mailto|tel):/i.test(url)) openInBrowser(url);
+		return { action: 'deny' };
+	});
+	wc.on('will-navigate', (e, url) => {
+		if (!outside(url)) return;
+		e.preventDefault();
+		if (/^(https?|mailto|tel):/i.test(url)) openInBrowser(url);
+	});
+	wc.on('context-menu', (_e, params) => showAppMenu(a, w, params));
+	wc.on('before-input-event', (event, input) => appHotkeys(w, event, input));
+	wc.on('page-title-updated', (e, title) => {
+		e.preventDefault();
+		w.setTitle(title && title !== a.name ? title + ' — ' + a.name : a.name);
+	});
+	let boundsTimer = null;
+	const keepBounds = () => {
+		clearTimeout(boundsTimer);
+		boundsTimer = setTimeout(() => {
+			if (w.isDestroyed() || w.isMinimized() || w.isFullScreen()) return;
+			webapps.update(id, { bounds: { ...(w.isMaximized() ? (webapps.get(id) || {}).bounds || w.getNormalBounds() : w.getBounds()), maximized: w.isMaximized() } });
+		}, 400);
+	};
+	for (const ev of ['resize', 'move', 'maximize', 'unmaximize']) w.on(ev, keepBounds);
+	w.once('ready-to-show', () => {
+		if (b && b.maximized) w.maximize();
+		w.show();
+	});
+	w.on('closed', () => {
+		clearTimeout(boundsTimer);
+		appWins.delete(id);
+		maybeQuitAfterApps();
+	});
+	wc.loadURL(a.url).catch(() => {});
+	log('открыто веб-приложение', id);
+	return w;
+}
+
+function removeWebApp(id) {
+	const w = appWins.get(id);
+	if (w && !w.isDestroyed()) w.close();
+	const ok = webapps.remove(id);
+	if (ok) {
+		log('удалено веб-приложение', id);
+		store.notify('webapps');
+	}
+	return ok;
+}
+
+handle('webapps:list', () => webapps.list().map((a) => ({ id: a.id, name: a.name, url: a.url, icon: webapps.iconUrl(a), open: appWins.has(a.id), shortcuts: a.shortcuts.length })));
+handle('webapps:open', (id) => !!openWebApp(String(id)));
+handle('webapps:remove', (id) => removeWebApp(String(id)));
+handle('webapps:rename', (id, name) => {
+	const a = webapps.update(String(id), { name: String(name || '') });
+	if (!a) return false;
+	makeAppShortcuts(a); // ярлык называется так же, как приложение
+	const w = appWins.get(a.id);
+	if (w && !w.isDestroyed()) w.setTitle(a.name);
+	store.notify('webapps');
+	return true;
+});
+handle('webapps:shortcuts', () => {
+	for (const a of webapps.list()) makeAppShortcuts(a);
+	store.notify('webapps');
+	return true;
+});
+
 // ---------- Контекстные меню ----------
 
 // «Подставить шаблонный юзернейм» и «Подставить пароль» в меню полей ввода: один вариант вставляется сразу, несколько — подменю.
@@ -2954,12 +3806,14 @@ function showPageMenu(tab, params) {
 	const sep = () => {
 		if (t.length && t[t.length - 1].type !== 'separator') t.push({ type: 'separator' });
 	};
-	const web = (u) => /^(https?|file):\/\//i.test(u || '');
+	const web = (u) => /^(https?|file|gemini|gopher):\/\//i.test(u || '');
 
 	if (web(params.linkURL)) {
 		item('Открыть ссылку в новой вкладке', () => createTab(params.linkURL, { afterId: tab.id }));
 		item('Открыть в фоновой вкладке', () => createTab(params.linkURL, { afterId: tab.id, activate: false }));
-		item('Открыть ссылку в режиме инкогнито', () => openIncognito(params.linkURL));
+		if (!isOnion(params.linkURL)) item('Открыть ссылку в режиме инкогнито', () => openIncognito(params.linkURL));
+		if (!tab.tor && !/^file:/i.test(params.linkURL)) item('Открыть ссылку во вкладке Tor', () => openTor(params.linkURL, { afterId: tab.id }));
+		if (!tab.incognito && settings().containers.length) t.push(containerSubmenu('Открыть ссылку в контейнере', tab.container || '', (id) => createTab(params.linkURL, { afterId: tab.id, container: id }), true));
 		item('Копировать адрес ссылки', () => clipboard.writeText(params.linkURL));
 		sep();
 	}
@@ -3006,6 +3860,9 @@ function showPageMenu(tab, params) {
 		item('Найти на странице', () => openFind());
 		if (reader.active()) item('Остановить чтение вслух', () => reader.stop());
 		else item('Прочитать страницу вслух', () => reader.readPage(wc, 'page'));
+		if (!tab.incognito && /^https?:\/\//i.test(wc.getURL())) item('Установить как приложение', () => installWebApp(tab));
+		if (/^(https?|gemini|gopher):\/\//i.test(wc.getURL())) item('QR-код страницы', () => { if (tab.id === activeId) openQr(); });
+		if (!tab.incognito && /^https?:\/\//i.test(wc.getURL())) item('Добавить страницу в веб-панели', () => addWebPanel(wc.getURL(), tab.title));
 	}
 	const pageUrl = wc.getURL();
 	const here = { url: pageUrl, title: tab.title, tabId: tab.id };
@@ -3049,7 +3906,7 @@ function showPageMenu(tab, params) {
 	item('Печать…', () => printPage());
 	item('Сохранить как PDF…', () => pdfPage());
 	item('Просмотреть код страницы', () => viewSource(), web(wc.getURL()));
-	item('Просмотреть код элемента', () => wc.inspectElement(params.x, params.y));
+	if (!isShareView(tab)) item('Просмотреть код элемента', () => wc.inspectElement(params.x, params.y));
 	popupMenu(t);
 }
 
@@ -3106,6 +3963,10 @@ function showTabMenu(id) {
 		...(tab.incognito ? [] : addons.menuItems('tab', { url: tab.pendingUrl || tab.url, title: tab.title, tabId: tab.id })),
 		{ label: 'Дублировать', click: () => createTab(tab.pendingUrl || tab.view.webContents.getURL() || tab.url, { duplicate: true, afterId: tab.id, title: tab.title, icon: tab.icon }) },
 		{ label: 'Обновить', click: () => tab.view.webContents.reload() },
+		{ label: tabAudio(tab).muted ? 'Включить звук на вкладке' : 'Выключить звук на вкладке', enabled: !tab.view.virtual, click: () => setTabMuted(tab, !tabAudio(tab).muted) },
+		{ label: 'Автообновление', enabled: !tab.view.virtual, submenu: refreshMenu(tab) },
+		{ label: share.isShared(tab) ? 'Problet Share: настроить' : 'Problet Share…', enabled: !tab.view.virtual || share.isShared(tab), click: () => { activateTab(tab.id); setTimeout(() => openPanel('share', null), 50); } },
+		...containerMenu(tab),
 		{ label: 'Перенести в пространство', enabled: spaces.some((x) => x.id !== tab.space && (tab.incognito || !x.incognito)), submenu: spaces.filter((x) => x.id !== tab.space && (tab.incognito || !x.incognito)).map((x) => ({ label: x.name, click: () => moveTabToSpace(tab, x.id) })) },
 		{ label: 'Переименовать вкладку', click: () => win.webContents.send('tab-rename', tab.id) },
 		{ label: 'Сохранить для офлайна', enabled: !tab.incognito && pageTranslate.translatable(tab.view.webContents.getURL()) && /^https?:/i.test(tab.view.webContents.getURL()), click: () => saveOfflineNotify(tab) },
@@ -3300,6 +4161,7 @@ function refreshIdentity() {
 	plainProfile = identity.build('problet', app.getVersion(), true, hide);
 	session.defaultSession.setUserAgent(profile.userAgent);
 	if (incSession) incSession.setUserAgent(profile.userAgent);
+	for (const ses of containerSessions.values()) ses.setUserAgent(profile.userAgent);
 	for (const t of tabs) if (t.view.webContents && liveWc(t)) t.view.webContents.setUserAgent(profile.userAgent);
 }
 
@@ -3445,6 +4307,54 @@ function broadcastTheme() {
 	for (const t of tabs) if (t.view.webContents && liveWc(t)) t.view.webContents.send('theme', payload);
 }
 
+// ---------- Пасхалки в таблице символов: 1 апреля все эмодзи плачущие, 31 декабря и 1 января — подарки ----------
+// День берётся по местному времени. PROBLET_TEST_DATE (местное время, например 2027-04-01T12:00) сдвигает часы для проверок
+const EGG_OFFSET = (() => {
+	const d = process.env.PROBLET_TEST_DATE ? new Date(process.env.PROBLET_TEST_DATE) : null;
+	return d && !isNaN(d) ? d.getTime() - Date.now() : 0;
+})();
+const EGGS = {
+	april: { emoji: '\u{1F62D}', caption: 'Тебе не нужны другие эмодзи' },
+	newyear: { emoji: '\u{1F381}', caption: 'С новым годом' },
+};
+function eggDay() {
+	const d = new Date(Date.now() + EGG_OFFSET);
+	if (d.getMonth() === 3 && d.getDate() === 1) return 'april';
+	if ((d.getMonth() === 11 && d.getDate() === 31) || (d.getMonth() === 0 && d.getDate() === 1)) return 'newyear';
+	return '';
+}
+// Что получает таблица символов: kind пустой — пасхалки нет (не тот день или выключена в «Теме»)
+function eggMsg() {
+	const kind = eggDay();
+	if (!kind || !settings().easterEggs) return { kind: '' };
+	return { kind, emoji: EGGS[kind].emoji, caption: i18nMain.tr(EGGS[kind].caption) };
+}
+// Сообщение уходит во все рамки: таблица символов бывает и вкладкой, и окошком
+let eggSig = '';
+function broadcastEgg() {
+	const msg = eggMsg();
+	const sig = JSON.stringify(msg);
+	if (sig === eggSig) return;
+	eggSig = sig;
+	for (const wc of webContents.getAllWebContents()) {
+		if (wc.isDestroyed()) continue;
+		try {
+			for (const f of wc.mainFrame.framesInSubtree) if (f.url.startsWith('problet://')) f.send('egg', msg);
+		} catch (e) { /* страница закрывается */ }
+	}
+}
+// В полночь пасхалка начинается или заканчивается сама; после сна компьютера день проверяется заново
+let eggTimer = null;
+function scheduleEgg() {
+	clearTimeout(eggTimer);
+	const now = new Date(Date.now() + EGG_OFFSET);
+	const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1);
+	eggTimer = setTimeout(() => {
+		broadcastEgg();
+		scheduleEgg();
+	}, Math.min(next - now, 6 * 3600 * 1000));
+}
+
 let mergedWas = null;
 function applySettings() {
 	const s = settings();
@@ -3463,6 +4373,7 @@ function applySettings() {
 	vtBounds = '';
 	vhost.bounds();
 	broadcastTheme();
+	broadcastEgg();
 	if (mergedWas !== s.spacesMerged) {
 		mergedWas = s.spacesMerged;
 		const cur = activeTab();
@@ -3470,9 +4381,11 @@ function applySettings() {
 		store.notify('spaces');
 	}
 	applySpaceFreeze();
+	syncWebPanels();
 	sendLayout();
 	layout();
 	sendTabs();
+	sendBar(); // значки встроенных страниц на панели закладок рисуются с толщиной линий из темы
 	cache.checkRetention();
 	applyNetwork(false);
 }
@@ -3487,7 +4400,7 @@ function applyNetwork(first) {
 	netSig = sig;
 	const changed = (i) => !prev || prev[i] !== JSON.parse(sig)[i];
 	if (first || changed(0) || changed(1)) netp.applyDns(s);
-	if (first || [2, 3, 4, 5].some(changed)) netp.applyProxy([session.defaultSession, ...(incSession ? [incSession] : [])], s).catch(() => {});
+	if (first || [2, 3, 4, 5].some(changed)) netp.applyProxy([session.defaultSession, ...(incSession ? [incSession] : []), ...containerSessions.values()], s).catch(() => {});
 	if (first || changed(6)) adlists.sync(s.adblockLists).catch(() => {});
 	if (s.phishWarn && (first || changed(7))) phish.update().catch(() => {});
 }
@@ -3631,7 +4544,8 @@ ipcMain.on('suggest-query', (e, msg) => {
 	sug.items = buildSuggestions(msg.text);
 	sug.selected = -1;
 	renderSuggest();
-	requestEngineSuggest(msg.text);
+	const t = activeTab();
+	if (!t || !t.tor) requestEngineSuggest(msg.text); // из вкладки Tor набранный текст поисковику напрямую не уходит
 });
 
 ipcMain.on('suggest-move', (e, dir) => {
@@ -3681,7 +4595,7 @@ ipcMain.on('popup-delete', (e, i) => {
 // ---------- Команды тулбара ----------
 
 ipcMain.on('go', (e, text) => {
-	if (fromToolbar(e)) navigate(text);
+	if (fromToolbar(e) && !isShareView(activeTab())) navigate(text);
 });
 ipcMain.on('back', (e) => fromToolbar(e) && goBack());
 ipcMain.on('forward', (e) => fromToolbar(e) && goForward());
@@ -3693,6 +4607,11 @@ ipcMain.on('open-calendar', (e) => fromToolbar(e) && openSystemCalendar());
 ipcMain.on('tab-activate', (e, id) => fromToolbar(e) && activateTab(id));
 ipcMain.on('tab-close', (e, id) => fromToolbar(e) && closeTab(id));
 ipcMain.on('tab-menu', (e, id) => fromToolbar(e) && showTabMenu(id));
+ipcMain.on('tab-mute', (e, id) => {
+	if (!fromToolbar(e)) return;
+	const tab = tabs.find((x) => x.id === id);
+	if (tab) setTabMuted(tab, !tabAudio(tab).muted);
+});
 ipcMain.on('tab-rename', (e, id, name) => {
 	if (!fromToolbar(e)) return;
 	const tab = tabs.find((x) => x.id === id);
@@ -3828,7 +4747,7 @@ let panelKind = '';
 let panelReturn = 'tab';
 let panelClosedAt = 0;
 let panelOpenedAt = 0;
-const PANEL_SIZE = { bmstar: [340, 250], chars: [352, 460], pwsave: [340, 290], pwfill: [340, 260], folder: [320, 0], ext: [380, 440] };
+const PANEL_SIZE = { qr: [300, 400], share: [360, 500], bmstar: [340, 250], chars: [352, 460], pwsave: [340, 290], pwfill: [340, 260], folder: [320, 0], ext: [380, 440] };
 let panelArg = '';
 
 let panelTimer = null;
@@ -3951,6 +4870,135 @@ ipcMain.on('applet-open', (e, kind, rect) => {
 	if (kind === 'spaces') openSpacesApplet();
 	else openPanel(kind, uiRect(rect));
 });
+
+// ---------- QR-код страницы ----------
+// Код рисует qrcode.js прямо в браузере, адрес никуда не отправляется. Окошко показывает код адреса открытой вкладки
+const qrUrlOf = (tab) => (tab ? tab.pendingUrl || (liveWc(tab) ? tab.view.webContents.getURL() : '') || tab.url || '' : '');
+function openQr(rect) {
+	openPanel('qr', rect || null);
+}
+handle('qr:get', () => {
+	const url = qrUrlOf(activeTab());
+	if (!/^(https?|gemini|gopher):\/\//i.test(url)) return { url: '', error: 'QR-код делается только для адресов сайтов' };
+	const code = qrcode.encode(url, 'M') || qrcode.encode(url, 'L');
+	if (!code) return { url, error: 'Адрес слишком длинный для QR-кода' };
+	return { url, svg: qrcode.toSvg(code), size: code.size };
+});
+
+// ---------- Problet Share ----------
+// Вкладку видят другие люди через сервер Problet (share.js). Хост может менять адрес и открывать DevTools, не выключая Share;
+// у гостя адрес только для чтения, DevTools и «Просмотреть код» не открываются
+const isShareView = (tab) => !!tab && /^problet:\/\/shareview\//i.test(tab.pendingUrl || tab.url || '');
+function shareNotify(title, body, onClick) {
+	if (!Notification.isSupported()) return;
+	const n = new Notification({ title: tr(title), body: body || '', silent: false });
+	if (onClick) n.on('click', onClick);
+	n.show();
+}
+function openShareInvite(id) {
+	if (!/^[A-Za-z0-9_-]{12}$/.test(String(id))) return;
+	const url = 'problet://shareview/?id=' + id;
+	const open = tabs.find((t) => (t.pendingUrl || t.url || '') === url);
+	if (open) activateTab(open.id);
+	else createTab(url);
+	if (win && !win.isDestroyed()) {
+		if (win.isMinimized()) win.restore();
+		win.focus();
+	}
+}
+const share = shareMod.create({
+	pageOf: (tab) => ({ title: tab.title || '', url: liveWc(tab) ? tab.view.webContents.getURL() : tab.url || '' }),
+	realWc: (tab) => (tabs.includes(tab) && !tab.view.virtual && liveWc(tab) ? tab.view.webContents : null),
+	sizeOf: (tab) => {
+		const b = tab.view.getBounds();
+		return b.width > 0 && b.height > 0 ? b : null;
+	},
+	changed: () => {
+		if (!win || win.isDestroyed()) return;
+		sendState();
+		store.notify('share');
+	},
+	post: (tab, ev, data) => {
+		if (tabs.includes(tab) && liveWc(tab)) tab.view.webContents.send('share:event', ev, data);
+	},
+	guestState: (tab) => {
+		if (tab.id === activeId) sendState();
+	},
+	invited: (inv) => shareNotify('Приглашение в Problet Share', inv.host + ': ' + (inv.title || inv.url || ''), () => openShareInvite(inv.id)),
+	notify: (title, body) => shareNotify(title, body),
+	tr,
+});
+// Вкладка, о которой спрашивает окошко Share: открытая сейчас
+handle('share:get', () => {
+	const tab = activeTab();
+	const h = tab ? share.hostOf(tab) : null;
+	return {
+		logged: share.loggedIn(),
+		nick: share.nick(),
+		can: !!tab && !tab.view.virtual && /^(https?|file|gemini|gopher):/i.test(tab.view.webContents.getURL()),
+		guest: isShareView(tab),
+		title: tab ? tab.title || '' : '',
+		url: tab ? (tab.view.virtual ? tab.pendingUrl || tab.url : tab.view.webContents.getURL()) || '' : '',
+		host: h ? h.view() : null,
+		invites: share.invites(),
+	};
+});
+handle('share:set', async (opts) => {
+	const tab = activeTab();
+	if (!tab) throw new Error('Нет вкладки');
+	const o = opts && typeof opts === 'object' ? opts : {};
+	return share.share(tab, { users: Array.isArray(o.users) ? o.users.map(String) : [], link: o.link === true, interact: o.interact === true });
+});
+handle('share:stop', async () => {
+	const tab = activeTab();
+	if (tab) await share.unshare(tab);
+	return true;
+});
+handle('share:copy-link', () => {
+	const tab = activeTab();
+	const h = tab ? share.hostOf(tab) : null;
+	if (!h || !h.linkUrl) return false;
+	clipboard.writeText(h.linkUrl);
+	return true;
+});
+handle('share:open-invite', (id) => {
+	closePanel();
+	openShareInvite(String(id));
+	return true;
+});
+// Страница гостя problet://shareview/?id=… подключается к сессии и шлёт мышь и клавиатуру
+ipcMain.handle('share:watch', (e) => {
+	guard(e);
+	const tab = senderTab(e);
+	if (!tab || !/^problet:\/\/shareview\//i.test(senderPageUrl(e))) throw new Error('Доступ запрещён'); // адрес вкладки при переходе обновляется позже, чем грузится сама страница
+	let id = '';
+	try {
+		id = new URL(senderPageUrl(e)).searchParams.get('id') || '';
+	} catch (err) { /* неверный адрес */ }
+	return share.watch(tab, id);
+});
+ipcMain.handle('share:input', async (e, events) => {
+	guard(e);
+	const tab = senderTab(e);
+	if (!tab || !/^problet:\/\/shareview\//i.test(senderPageUrl(e))) throw new Error('Доступ запрещён');
+	return share.input(tab, events);
+});
+
+// ---------- Новости ----------
+// Сервер отдаёт один HTML по /news (news.js); вкладка problet://news показывает сохранённую копию
+const news = newsMod.create({
+	dir: app.getPath('userData'),
+	show: () => {
+		if (!win || win.isDestroyed()) return;
+		const open = tabs.find((t) => /^problet:\/\/news\b/i.test(t.pendingUrl || t.url || ''));
+		if (open) {
+			open.view.webContents.reload();
+			activateTab(open.id);
+		} else createTab('problet://news/');
+	},
+	log,
+});
+handle('news:get', () => ({ html: news.html() }));
 
 // Апплет пространств: страница; если так выбрано в настройках, у неё нет вкладки в панели
 function openSpacesApplet() {
@@ -4122,10 +5170,12 @@ handle('settings:get', () => ({
 	engines: store.engineList(),
 	defaultKeywords: store.DEFAULT_KEYWORDS,
 	accents: accentList(),
-	themes: { presets: PRESETS, tints: TINTS, contrasts: CONTRASTS, scales: UI_SCALES, keys: THEME_KEYS, palettes: PALETTES },
+	themes: { presets: PRESETS, tints: TINTS, contrasts: CONTRASTS, scales: UI_SCALES, iconWeights: Object.fromEntries(Object.entries(ICON_WEIGHTS).map(([k, v]) => [k, v.name])), keys: THEME_KEYS, palettes: PALETTES },
 	arrowSets: store.ARROWS,
 	searchCount: store.searchCount(),
 	version: app.getVersion(),
+	eggDay: eggDay(), // выключатель пасхалок в «Теме» есть только в её дни
+	egg: eggMsg(), // что показывает таблица символов вместо эмодзи
 }));
 handle('safe:set', (on) => setSafeMode(on));
 ipcMain.on('safe-exit', (e) => {
@@ -4237,7 +5287,11 @@ const ipcCookies = require('./ipc-cookies')(m);
 
 const ipcHistory = require('./ipc-history')(m);
 
-handle('bookmarks:state', () => store.bookmarksState());
+// У закладок на встроенные страницы значок свой, из набора иконок; в данных он не хранится
+handle('bookmarks:state', () => {
+	const st = store.bookmarksState();
+	return { ...st, bookmarks: st.bookmarks.map((b) => (b.icon || !/^problet:/i.test(b.url) ? b : { ...b, icon: internalIcon(b.url) })) };
+});
 handle('bookmarks:add', (b) => bookmarksAction(() => store.addBookmark(b)));
 handle('bookmarks:update', (id, patch) => bookmarksAction(() => store.updateBookmark(id, patch)));
 handle('bookmarks:remove', (id) => bookmarksAction(() => store.removeBookmark(id)));
@@ -4503,7 +5557,7 @@ async function extDbg(req, extId) {
 		}
 		if (p.pinned !== undefined) setPinned(t.id, !!p.pinned);
 		if (p.active || p.highlighted) activateTab(t.id);
-		if (p.muted !== undefined && t.view.webContents.setAudioMuted) t.view.webContents.setAudioMuted(!!p.muted);
+		if (p.muted !== undefined && !t.view.virtual) setTabMuted(t, !!p.muted);
 		return extTabList().find((x) => x.id === Number(req.tabId)) || null;
 	}
 	if (req.op === 'tab-capture') {
@@ -4839,6 +5893,7 @@ function internalHandler(request) {
 function registerInternalPages() {
 	protocol.handle('problet', internalHandler);
 	protocol.handle(addons.SCHEME, addons.handler);
+	handleSmallWeb(session.defaultSession);
 }
 
 // ---------- Режим инкогнито ----------
@@ -4850,6 +5905,7 @@ function incognitoSession() {
 	if (incSession) return incSession;
 	incSession = session.fromPartition('incognito'); // без префикса persist: данные только в памяти
 	incSession.protocol.handle('problet', internalHandler);
+	handleSmallWeb(incSession);
 	adblock.start(incSession, store);
 	attachIdentity(incSession, false);
 	incSession.webRequest.onHeadersReceived({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
@@ -4873,6 +5929,215 @@ function wipeIncognito() {
 function openIncognito(url) {
 	createTab(url || NEWTAB, { incognito: true });
 }
+
+// ---------- Контейнеры ----------
+// Вкладка контейнера живёт в своей постоянной сессии persist:container-<id>: свои куки, хранилище и кеш,
+// поэтому на одном сайте можно быть в двух аккаунтах сразу. Расширения Chrome подключены только к обычной сессии
+
+const containerSessions = new Map();
+const containerOf = (id) => (id ? settings().containers.find((c) => c.id === id) || null : null);
+const CONTAINER_COLOR = { blue: '#5b9cff', turquoise: '#3fc8c0', green: '#5ccf6a', yellow: '#e8c547', orange: '#f29a3f', red: '#ef5b5b', pink: '#ee6fb4', purple: '#a774f2' };
+
+function containerSession(id) {
+	let ses = containerSessions.get(id);
+	if (ses) return ses;
+	ses = session.fromPartition('persist:container-' + id);
+	ses.protocol.handle('problet', internalHandler);
+	handleSmallWeb(ses);
+	adblock.start(ses, store);
+	attachIdentity(ses, false);
+	ses.webRequest.onHeadersReceived({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
+		const headers = { ...(details.responseHeaders || {}) };
+		callback(netp.responseHeaders(details, headers, settings(), false) ? { responseHeaders: headers } : {});
+	});
+	netp.applyProxy([ses], settings()).catch(() => {});
+	installPermissions(ses, false);
+	setupDownloads(ses, false);
+	if (profile) ses.setUserAgent(profile.userAgent);
+	containerSessions.set(id, ses);
+	return ses;
+}
+
+// Метка контейнера на вкладке: название и цвет
+function containerMark(t) {
+	const c = !t.incognito && containerOf(t.container);
+	return c ? { container: { name: c.name, color: CONTAINER_COLOR[c.color] || CONTAINER_COLOR.blue } } : {};
+}
+
+function openInContainer(url, id, opts = {}) {
+	if (!containerOf(id)) return null;
+	return createTab(url || NEWTAB, { ...opts, container: id, incognito: false, tor: false });
+}
+
+// Пункт меню: подменю контейнеров. pick(id) получает id контейнера или '' — «без контейнера»
+function containerSubmenu(label, current, pick, withNone) {
+	const list = settings().containers;
+	const items = list.map((c) => ({ label: c.name, type: 'radio', checked: current === c.id, click: () => pick(c.id) }));
+	if (withNone) items.unshift({ label: 'Без контейнера', type: 'radio', checked: !current, click: () => pick('') }, { type: 'separator' });
+	if (list.length) items.push({ type: 'separator' });
+	items.push({ label: 'Настроить контейнеры…', click: () => openSettingsSection('Контейнеры') });
+	return { label, submenu: items };
+}
+
+// Меню вкладки: открыть её адрес в другом контейнере (вкладка-копия встаёт рядом)
+function containerMenu(tab) {
+	if (tab.incognito || tab.view.virtual && isNewTab(tab.pendingUrl || tab.url)) return [];
+	const url = tab.pendingUrl || (tab.view.webContents.isDestroyed() ? '' : tab.view.webContents.getURL()) || tab.url;
+	return [containerSubmenu('Открыть в контейнере', tab.container || '', (id) => {
+		if (id === (tab.container || '')) return;
+		createTab(url, { afterId: tab.id, container: id, duplicate: true, title: tab.title, icon: tab.icon });
+	}, true)];
+}
+
+// Удаление контейнера: его вкладки закрываются, куки и хранилище стираются
+async function removeContainer(id) {
+	const list = settings().containers;
+	if (!list.some((c) => c.id === id)) throw new Error('Контейнер не найден');
+	for (const t of tabs.filter((x) => x.container === id)) closeTab(t.id);
+	store.setSettings({ containers: list.filter((c) => c.id !== id) });
+	const ses = containerSessions.get(id) || session.fromPartition('persist:container-' + id);
+	await ses.clearStorageData().catch(() => {});
+	await ses.clearCache().catch(() => {});
+	applySettings();
+	return settings().containers;
+}
+
+handle('containers:remove', (id) => removeContainer(String(id)));
+handle('containers:open', (id) => {
+	if (!openInContainer(NEWTAB, String(id))) throw new Error('Контейнер не найден');
+});
+
+// ---------- Gemini и Gopher ----------
+// Свои протоколы малого интернета: страницы собирает главный процесс (gemini.js, gopher.js) и отдаёт как обычный HTML
+
+const smallWeb = {
+	gem: gemini.create({ dir: () => app.getPath('userData'), tr, lang: () => i18nMain.lang() }),
+	gph: gopher.create({ tr, lang: () => i18nMain.lang() }),
+};
+// proxyOf: { host, port } — через SOCKS (Tor), false — Tor ещё не готов; без него — напрямую
+function handleSmallWeb(ses, proxyOf) {
+	ses.protocol.handle('gemini', smallWeb.gem.handler(proxyOf));
+	ses.protocol.handle('gopher', smallWeb.gph.handler(proxyOf));
+}
+
+// ---------- Tor ----------
+// Вкладки Tor — это вкладки инкогнито со своей сессией в памяти: всё, включая имена сайтов, идёт через SOCKS-порт запущенного tor.
+// tor берётся из установщика (resources/tor), из системы или из пути в настройках; работающая служба Tor (порт 9050/9150) тоже подходит
+
+const tor = new torMod.Tor();
+let torSes = null;
+const DEAD_PROXY = 'socks5://127.0.0.1:9'; // пока Tor не готов, сессия смотрит в закрытый порт: мимо Tor ничего не уйдёт
+
+const isOnion = (url) => {
+	try {
+		const u = new URL(String(url || ''));
+		return /^(https?|wss?|gemini|gopher):$/.test(u.protocol) && /\.onion$/i.test(u.hostname);
+	} catch (e) {
+		return false;
+	}
+};
+const torPageUrl = (target) => 'problet://tor/' + (target ? '?u=' + encodeURIComponent(target) : '');
+
+let torRules = '';
+function applyTorProxy() {
+	const rules = tor.ready ? 'socks5://127.0.0.1:' + tor.status.port : DEAD_PROXY;
+	if (!torSes || rules === torRules) return Promise.resolve();
+	torRules = rules;
+	return torSes.setProxy({ mode: 'fixed_servers', proxyRules: rules, proxyBypassRules: '<-loopback>' })
+		.then(() => torSes.closeAllConnections())
+		.catch((e) => log('tor: не удалось задать прокси', e && e.message));
+}
+
+function torSession() {
+	if (torSes) return torSes;
+	torSes = session.fromPartition('tor'); // без persist: всё только в памяти
+	torSes.protocol.handle('problet', internalHandler);
+	handleSmallWeb(torSes, () => (tor.ready ? { host: '127.0.0.1', port: tor.status.port } : false));
+	adblock.start(torSes, store);
+	attachIdentity(torSes, false);
+	torSes.webRequest.onHeadersReceived({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
+		const headers = { ...(details.responseHeaders || {}) };
+		callback(netp.responseHeaders(details, headers, settings(), true) ? { responseHeaders: headers } : {});
+	});
+	installPermissions(torSes, true);
+	setupDownloads(torSes, true);
+	if (profile) torSes.setUserAgent(profile.userAgent);
+	applyTorProxy();
+	return torSes;
+}
+
+function torState() {
+	const st = tor.status;
+	return { ...st, file: st.file ? path.basename(st.file) : '', tabs: tabs.filter((t) => t.tor).length, customPath: settings().torPath || '' };
+}
+
+tor.on('change', (st) => {
+	applyTorProxy().then(() => {
+		if (st.state !== 'ready') return;
+		// Вкладки, которые ждали подключения на странице состояния, открывают свои адреса сами
+		for (const t of tabs) {
+			const wc = t.tor && t.view.webContents;
+			if (!wc || wc.isDestroyed()) continue;
+			let target = '';
+			try {
+				const u = new URL(wc.getURL());
+				if (u.protocol === 'problet:' && u.hostname === 'tor') target = u.searchParams.get('u') || '';
+			} catch (e) {}
+			if (/^(https?|gemini|gopher):/i.test(target)) wc.loadURL(target).catch(() => {});
+		}
+	});
+	store.notify('tor');
+});
+
+function startTor() {
+	if (tor.status.state === 'starting' || tor.ready) return;
+	torSession();
+	log('tor: запуск');
+	tor.start({ dataDir: path.join(app.getPath('userData'), 'tor'), customPath: settings().torPath || '' })
+		.then((st) => log('tor:', st.state, st.source, st.port || '', st.error || ''))
+		.catch((e) => log('tor: ошибка запуска', e && e.message));
+}
+
+function stopTor() {
+	tor.stop();
+	if (!torSes) return;
+	torSes.clearStorageData().catch(() => {});
+	torSes.clearCache().catch(() => {});
+	torSes.closeAllConnections().catch(() => {});
+}
+
+function openTor(url, opts = {}) {
+	createTab(url || torPageUrl(''), { ...opts, incognito: true, tor: true });
+}
+app.on('will-quit', () => tor.stop());
+
+// here — страница состояния открыта во вкладке Tor (а не в обычной)
+ipcMain.handle('tor:state', (e) => {
+	guard(e);
+	return { ...torState(), here: tabs.some((t) => t.tor && t.view.webContents === e.sender) };
+});
+handle('tor:start', () => {
+	startTor();
+	return torState();
+});
+handle('tor:restart', () => {
+	tor.stop();
+	startTor();
+	return torState();
+});
+handle('tor:open', (url) => {
+	const u = String(url || '');
+	openTor(/^(https?|gemini|gopher):\/\//i.test(u) ? u : '');
+});
+handle('smallweb:state', () => ({ hosts: smallWeb.gem.hosts(), identities: smallWeb.gem.identities() }));
+handle('smallweb:forget-host', (key) => {
+	smallWeb.gem.forgetHost(String(key));
+	store.notify('smallweb');
+});
+handle('smallweb:remove-identity', (id) => {
+	smallWeb.gem.removeIdentity(String(id));
+	store.notify('smallweb');
+});
 
 // Окно панели и рамки внутренних страниц в нём
 function wireToolbarFrames() {
@@ -5046,8 +6311,14 @@ function createWindow() {
 			clearTimeout(winSaveTimer);
 			saveWindow();
 		});
-		showWindow();
+		if (!startApp) showWindow(); // запуск ярлыком веб-приложения: окно браузера появится, только когда понадобится
 	}
+	// Пока открыты веб-приложения, закрытие окна браузера его только прячет: приложения работают в том же процессе
+	win.on('close', (e) => {
+		if (appQuitting || !appWins.size) return;
+		e.preventDefault();
+		win.hide();
+	});
 	// Скрытые окна-посредники расширений не дают сработать window-all-closed: без главного окна браузер выходит сам
 	win.on('closed', () => app.quit());
 	win.on('maximize', sendLayout);
@@ -5059,6 +6330,7 @@ function createWindow() {
 		if (started) return;
 		started = true;
 		openStartupTabs();
+		if (startApp) openWebApp(startApp);
 		for (const [arg, cwd] of incomingEarly.splice(0)) openIncoming(arg, cwd);
 	});
 }
@@ -5066,6 +6338,7 @@ function createWindow() {
 // Второй запуск (например, «открыть ссылку в Problet» из системы) открывает адрес в новой вкладке уже запущенного окна
 const gotLock = headless.enabled || app.requestSingleInstanceLock(); // без окна можно запускать сколько угодно копий
 // Ссылка из системы (второй запуск или ярлык): показываем окно и открываем адрес в новой вкладке
+let startApp = null; // Problet запущен ярлыком веб-приложения (--problet-app=<id>)
 let incomingEarly = []; // ссылки, пришедшие до появления окна (macOS присылает их событием ещё при запуске)
 function openIncoming(arg, cwd) {
 	if (win && win.isDestroyed()) return; // окно уже закрыто, браузер выходит
@@ -5073,14 +6346,23 @@ function openIncoming(arg, cwd) {
 		if (arg) incomingEarly.push([arg, cwd]);
 		return;
 	}
-	if (win.isMinimized()) win.restore();
+	const appId = arg ? webapps.appArg([arg]) : null; // ярлык веб-приложения (через open.sh у AppImage или второй запуск)
+	if (appId) {
+		if (!openWebApp(appId)) revealMain();
+		return;
+	}
+	revealMain(!arg);
 	win.focus();
 	let r = null;
 	if (arg && cwd && !path.isAbsolute(arg) && !/^[a-z][a-z0-9+.-]*:/i.test(arg) && fs.existsSync(path.resolve(cwd, arg))) r = { url: pathToFileURL(path.resolve(cwd, arg)).href };
 	else if (arg) r = resolveInput(arg, true);
 	if (r) createTab(externalFileUrl(r.url));
 }
-app.on('second-instance', (_e, argv, cwd) => openIncoming(argv.slice(app.isPackaged ? 1 : 2).find((x) => !x.startsWith('-')), cwd));
+app.on('second-instance', (_e, argv, cwd) => {
+	const appId = webapps.appArg(argv);
+	if (appId) openIncoming('--problet-app=' + appId, cwd);
+	else openIncoming(argv.slice(app.isPackaged ? 1 : 2).find((x) => !x.startsWith('-')), cwd);
+});
 // macOS передаёт ссылки и файлы не аргументами, а событиями
 app.on('open-url', (e, url) => {
 	e.preventDefault();
@@ -5114,6 +6396,14 @@ app.whenReady().then(() => {
 	if (process.platform === 'darwin') Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { label: 'Окно', submenu: [{ role: 'minimize' }, { role: 'zoom' }] }]));
 	store.init(app.getPath('userData'));
 	fm.init(app.getPath('userData'), log);
+	webapps.init(app.getPath('userData'), { log });
+	scheduleEgg();
+	powerMonitor.on('resume', () => {
+		broadcastEgg();
+		scheduleEgg();
+	});
+	const askedApp = webapps.appArg(process.argv);
+	if (askedApp && webapps.get(askedApp) && !headless.enabled) startApp = askedApp;
 	// Запуск сразу в безопасном режиме: problet --safe-mode
 	if (process.argv.includes('--safe-mode')) {
 		safeMode = true;
@@ -5186,6 +6476,10 @@ app.whenReady().then(() => {
 	setInterval(backupIfDue, 3600000);
 	updater.setChannel(settings().updateChannel);
 	sync.init({ store, vault, settings, off: () => safeMode, spaces: { get: syncedSpacesGet, apply: syncedSpacesApply }, tabs: { get: syncedTabsGet }, onApprovals: ipcSync.showApprovals });
+	if (!headless.enabled) {
+		share.start(); // приглашения Problet Share приходят, пока аккаунт вошёл
+		news.start();
+	}
 	// Разовый запуск --fetch живёт секунды и не обновляется; управляемый headless работает долго и обновляется сам: нажать «Перезапустить» там некому, поэтому после загрузки он перезапускается сам с теми же параметрами
 	if (!headless.opt('fetch')) updater.schedule(() => ({ every: settings().updateEvery, enabled: settings().autoUpdate, restart: headless.enabled || settings().autoRestart, faster: settings().updateFaster, off: safeMode }));
 });
@@ -5224,7 +6518,7 @@ app.on('before-quit', (e) => {
 	if (!exitCleared && netp.needsClear(settings())) {
 		e.preventDefault();
 		exitCleared = true;
-		netp.clearOnExit(settings(), [session.defaultSession, ...(incSession ? [incSession] : [])], store).finally(() => app.quit());
+		netp.clearOnExit(settings(), [session.defaultSession, ...(incSession ? [incSession] : []), ...containerSessions.values()], store).finally(() => app.quit());
 		return;
 	}
 	store.flush();

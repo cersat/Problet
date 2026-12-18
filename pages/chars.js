@@ -37,12 +37,19 @@ const remember = (key, v) => {
 	} catch (e) { /* не запомнится */ }
 };
 let charNames = false;
+// Пасхалка: 1 апреля все эмодзи таблицы плачущие, 31 декабря и 1 января — подарки, с подписью вместо названия.
+// Вставляется то, что показано. День и выключатель в «Теме» знает браузер
+let egg = { kind: '' };
+const IS_EMOJI = /^(?:\p{Regional_Indicator}{2}|[#*0-9]\uFE0F?\u20E3|(?:\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F)\p{Emoji_Modifier}?(?:\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*)$/u;
 problet.getSettings().then((s) => {
-	if (s && s.settings && s.settings.btnOptions && s.settings.btnOptions.chars && s.settings.btnOptions.chars.names) {
-		charNames = true;
-		render();
-	}
+	charNames = !!(s && s.settings && s.settings.btnOptions && s.settings.btnOptions.chars && s.settings.btnOptions.chars.names);
+	egg = (s && s.egg && s.egg.kind) ? s.egg : { kind: '' };
+	render();
 }).catch(() => {});
+problet.onEgg((m) => {
+	egg = m && m.kind ? m : { kind: '' };
+	render();
+});
 let mode = remembered('chars-mode', 'symbols') === 'emoji' ? 'emoji' : 'symbols';
 const current = { emoji: Object.keys(EMOJI)[0], symbols: Object.keys(SYMBOLS)[0] };
 for (const m of Object.keys(MODES)) {
@@ -81,6 +88,14 @@ function render() {
 	grid.classList.toggle('emoji', mode === 'emoji');
 	for (const ch of sets[current[mode]].split(' ')) {
 		const b = document.createElement('button');
+		if (egg.kind && (mode === 'emoji' || IS_EMOJI.test(ch))) {
+			b.textContent = egg.emoji;
+			b.title = egg.caption;
+			b.dataset.egg = egg.kind;
+			b.addEventListener('click', () => problet.charPick(egg.emoji));
+			grid.append(b);
+			continue;
+		}
 		b.textContent = ch;
 		const names = CHAR_NAMES[document.documentElement.dataset.lang === 'en' ? 'en' : 'ru'];
 		b.title = charNames && names[ch] ? names[ch] : [...ch].filter((c) => c !== '\u200d' && c !== '\ufe0f').map((c) => 'U+' + c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')).join(' ');
