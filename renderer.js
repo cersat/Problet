@@ -57,7 +57,7 @@ const appletRect = (el) => {
 	return { x: r.left, y: r.top, width: r.width, height: r.height, addr: addrAtDown };
 };
 // Что делает каждая кнопка. Копии кнопки (reload~2) делают то же самое, что и первая
-const OPEN_PAGE = ['bookmarks', 'passwords', 'notepad', 'history', 'downloads', 'settings'];
+const OPEN_PAGE = ['bookmarks', 'passwords', 'notepad', 'calc', 'history', 'downloads', 'settings'];
 const ACT = {
 	back: () => problet.back(),
 	forward: () => problet.forward(),
@@ -65,6 +65,7 @@ const ACT = {
 	translate: () => problet.translatePage(),
 	darkpage: () => problet.darkPage(),
 	newtab: () => problet.newTab(),
+	webpanels: () => problet.webPanelsMenu(),
 };
 for (const name of OPEN_PAGE) ACT[name] = () => problet.openInternal(name);
 ACT.downloads = () => {
@@ -72,7 +73,7 @@ ACT.downloads = () => {
 	document.getElementById('downloads').classList.remove('fresh'); // подсветка снимается и у копий: они повторяют первую кнопку
 };
 function wireButton(type, el) {
-	if (type === 'chars' || type === 'spaces') {
+	if (type === 'chars' || type === 'spaces' || type === 'qr' || type === 'share') {
 		el.addEventListener('mousedown', (e) => {
 			e.preventDefault(); // кнопка не забирает курсор у адресной строки
 			addrAtDown = document.activeElement === address && Date.now() - winFocusAt > 300;
@@ -89,7 +90,7 @@ function wireButton(type, el) {
 		});
 	}
 }
-for (const type of ['spaces', 'chars', ...Object.keys(ACT)]) wireButton(type, document.getElementById(type));
+for (const type of ['spaces', 'chars', 'qr', 'share', ...Object.keys(ACT)]) wireButton(type, document.getElementById(type));
 const translateBtn = document.getElementById('translate');
 document.getElementById('safemode').addEventListener('click', () => problet.safeExit());
 document.getElementById('win-min').addEventListener('click', () => problet.winMinimize());
@@ -105,9 +106,11 @@ function tabLabel(t, showUrl) {
 	return t.title || t.url || probletTr('Загрузка…');
 }
 
+const REFRESH_LABEL = { 10: 'Каждые 10 секунд', 30: 'Каждые 30 секунд', 60: 'Каждую минуту', 300: 'Каждые 5 минут', 900: 'Каждые 15 минут', 1800: 'Каждые 30 минут', 3600: 'Каждый час' };
+
 function makeTab(t, state) {
 	const el = document.createElement('div');
-	el.className = 'tab' + (t.id === state.activeId ? ' active' : '') + (t.pinned ? ' pinned' : '') + (t.incognito ? ' incognito' : '') + (t.frozen ? ' frozen' : '');
+	el.className = 'tab' + (t.id === state.activeId ? ' active' : '') + (t.pinned ? ' pinned' : '') + (t.incognito ? ' incognito' : '') + (t.tor ? ' tor' : '') + (t.frozen ? ' frozen' : '');
 	el.draggable = true;
 	el.dataset.id = t.id;
 	el.setAttribute('translate', 'no'); // названия вкладок — чужие данные: их не переводим (внутренние страницы переводят себя сами)
@@ -140,10 +143,27 @@ function makeTab(t, state) {
 
 	if (t.incognito) {
 		const mark = document.createElement('span');
-		mark.className = 'incog';
-		mark.title = 'Режим инкогнито';
+		mark.className = 'incog' + (t.tor ? ' tor' : '');
+		mark.title = t.tor ? 'Вкладка Tor' : 'Режим инкогнито';
 		mark.setAttribute('translate', 'yes');
-		mark.innerHTML = PROBLET_ICONS.icon('incognito', { size: 16 });
+		mark.innerHTML = PROBLET_ICONS.icon(t.tor ? 'tor' : 'incognito', { size: 16 });
+		el.append(mark);
+	}
+	if (t.container) {
+		// Контейнер: цветная полоска у края вкладки и название в подсказке
+		el.classList.add('contained');
+		el.style.setProperty('--container', t.container.color);
+		const mark = document.createElement('span');
+		mark.className = 'cont';
+		mark.title = probletTr('Контейнер') + ': ' + t.container.name;
+		mark.innerHTML = PROBLET_ICONS.icon('container', { size: 14 });
+		el.append(mark);
+	}
+	if (t.refresh) {
+		const mark = document.createElement('span');
+		mark.className = 'refresh';
+		mark.title = probletTr('Автообновление') + ': ' + probletTr(REFRESH_LABEL[t.refresh] || '').toLowerCase();
+		mark.innerHTML = PROBLET_ICONS.icon('timer', { size: 14 });
 		el.append(mark);
 	}
 	const text = document.createElement('span');
@@ -161,13 +181,25 @@ function makeTab(t, state) {
 	} else {
 		text.textContent = label;
 	}
+	if (t.container) el.title += ' — ' + t.container.name;
+	el.append(text);
+	if (t.audible || t.muted) {
+		// Звук: значок у вкладки, которая играет или у которой звук выключен; щелчок выключает и включает звук
+		const audio = document.createElement('button');
+		audio.className = 'audio' + (t.muted ? ' muted' : '');
+		audio.dataset.audio = t.id;
+		audio.title = t.muted ? 'Включить звук на вкладке' : 'Выключить звук на вкладке';
+		audio.setAttribute('translate', 'yes');
+		audio.innerHTML = PROBLET_ICONS.icon(t.muted ? 'mute' : 'volume', { size: 14 });
+		el.append(audio);
+	}
 	const close = document.createElement('button');
 	close.className = 'close';
 	close.dataset.close = t.id;
 	close.title = 'Закрыть вкладку (Ctrl+W)';
 	close.setAttribute('translate', 'yes');
 	close.innerHTML = PROBLET_ICONS.icon('close', { size: 14, width: 2 });
-	el.append(text, close);
+	el.append(close);
 	return el;
 }
 
@@ -416,6 +448,7 @@ tabsEl.addEventListener('mousedown', (e) => {
 		problet.closeTab(id);
 	} else if (e.button === 0) {
 		if (e.target.closest('.close')) problet.closeTab(id);
+		else if (e.target.closest('.audio')) problet.tabMute(id);
 		else problet.activateTab(id);
 	}
 });
@@ -470,6 +503,9 @@ problet.onState((state) => {
 	forward.disabled = !state.canGoForward;
 	translateBtn.classList.toggle('active', !!state.translated);
 	translateBtn.disabled = !state.canTranslate;
+	// Вкладку видят в Problet Share — кнопка подсвечена (и её копии); у гостя адрес только для чтения
+	for (const el of document.querySelectorAll('[id="share"], [id^="share~"]')) el.classList.toggle('active', !!state.shared);
+	address.readOnly = !!state.locked;
 	reload.dataset.icon = state.loading ? 'stop' : 'reload';
 	PROBLET_ICONS.fill(reload.parentNode);
 	reload.title = state.loading ? 'Остановить' : 'Обновить (Ctrl+R)';
@@ -580,8 +616,8 @@ function syncExt(list) {
 // Кнопки-экземпляры: промежутки, надписи и значки создаются по списку из настроек (даже первая), копии остальных кнопок — тоже
 // (id вида reload~2). Копия повторяет первую кнопку: нажатие то же, вид и состояние зеркалятся
 const btnType = (id) => id.split('~')[0];
-const BTN_MADE = ['flex', 'gap', 'text', 'icon'];
-const BTN_CLONE = ['newtab', 'back', 'forward', 'reload', 'translate', 'darkpage', 'chars', 'bookmarks', 'passwords', 'notepad', 'history', 'downloads', 'settings'];
+const BTN_MADE = ['flex', 'gap', 'text', 'icon', 'winclose'];
+const BTN_CLONE = ['newtab', 'back', 'forward', 'reload', 'translate', 'darkpage', 'chars', 'bookmarks', 'passwords', 'notepad', 'calc', 'qr', 'share', 'webpanels', 'history', 'downloads', 'settings'];
 const BTN_STATIC = ['spaces', 'winctl', 'update', 'clock', 'date', ...BTN_CLONE];
 const instEls = new Map();
 const mirrors = new Map();
@@ -616,6 +652,13 @@ function makeInstance(id) {
 		el = document.createElement('span');
 		el.className = type === 'text' ? 'btn-text' : 'btn-icon';
 		el.setAttribute('translate', 'no'); // надпись и рисунок — данные пользователя
+	} else if (type === 'winclose') {
+		// «Закрыть окно»: своя кнопка, ставится сколько угодно раз
+		el = document.createElement('button');
+		el.className = 'winclose';
+		el.title = 'Закрыть окно';
+		el.innerHTML = '<svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg>';
+		el.addEventListener('click', () => problet.winClose());
 	} else if (type === 'clock' || type === 'date') {
 		el = $id(type).cloneNode(false);
 		el.removeAttribute('id');

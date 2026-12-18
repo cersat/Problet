@@ -1,4 +1,4 @@
-// Тема: акцентный цвет, оттенок фона, контраст, масштаб интерфейса и наборы тем. Главный процесс рассылает готовые CSS-переменные всем окнам
+// Тема: акцентный цвет, оттенок фона, контраст, масштаб интерфейса, толщина значков и наборы тем. Главный процесс рассылает готовые CSS-переменные всем окнам
 
 const ACCENTS = {
 	default: { name: 'Стандартный', color: '#7c9cf5' },
@@ -21,6 +21,12 @@ const TINTS = {
 };
 const CONTRASTS = { normal: 'Обычный', high: 'Высокий' };
 const UI_SCALES = [80, 90, 100, 110, 125, 150];
+// Толщина линий у значков браузера: во сколько раз толще или тоньше обычной
+const ICON_WEIGHTS = {
+	thin: { name: 'Тонкая', k: 0.7 },
+	medium: { name: 'Средняя', k: 1 },
+	thick: { name: 'Толстая', k: 1.4 },
+};
 
 // Поверхности интерфейса для каждого оттенка: фон, полоса вкладок, панели, боковая панель, карточки, кнопки, наведение, рамки
 const KEYS = ['--bg', '--tabbar', '--panel', '--sidebar', '--surface', '--control', '--hover', '--border', '--border-strong'];
@@ -46,16 +52,17 @@ const TEXT = {
 
 // Готовые наборы. В наборе — все параметры раздела «Тема»
 const PRESETS = [
-	{ id: 'problet', name: 'Problet', theme: { darkTheme: true, accent: 'default', bgTint: 'neutral', contrast: 'normal', uiScale: 100, arrows: 'tri' } },
-	{ id: 'midnight', name: 'Полночь', theme: { darkTheme: true, accent: 'blue', bgTint: 'deep', contrast: 'normal', uiScale: 100, arrows: 'angle' } },
-	{ id: 'evening', name: 'Тёплый вечер', theme: { darkTheme: true, accent: 'orange', bgTint: 'warm', contrast: 'normal', uiScale: 100, arrows: 'tri' } },
-	{ id: 'north', name: 'Северный', theme: { darkTheme: true, accent: '#88c0d0', bgTint: 'cool', contrast: 'normal', uiScale: 100, arrows: 'arrow' } },
-	{ id: 'forest', name: 'Лес', theme: { darkTheme: true, accent: 'green', bgTint: 'warm', contrast: 'normal', uiScale: 100, arrows: 'angle' } },
-	{ id: 'sharp', name: 'Чёткий', theme: { darkTheme: true, accent: 'yellow', bgTint: 'deep', contrast: 'high', uiScale: 110, arrows: 'heavy' } },
-	{ id: 'paper', name: 'Бумага', theme: { darkTheme: false, accent: '#c0703a', bgTint: 'warm', contrast: 'normal', uiScale: 100, arrows: 'tri' } },
-	{ id: 'daylight', name: 'День', theme: { darkTheme: false, accent: 'default', bgTint: 'cool', contrast: 'normal', uiScale: 100, arrows: 'tri' } },
+	{ id: 'problet', name: 'Problet', theme: { darkTheme: true, accent: 'default', bgTint: 'neutral', contrast: 'normal', uiScale: 100, arrows: 'tri', iconWeight: 'medium' } },
+	{ id: 'midnight', name: 'Полночь', theme: { darkTheme: true, accent: 'blue', bgTint: 'deep', contrast: 'normal', uiScale: 100, arrows: 'angle', iconWeight: 'medium' } },
+	{ id: 'evening', name: 'Тёплый вечер', theme: { darkTheme: true, accent: 'orange', bgTint: 'warm', contrast: 'normal', uiScale: 100, arrows: 'tri', iconWeight: 'medium' } },
+	{ id: 'north', name: 'Северный', theme: { darkTheme: true, accent: '#88c0d0', bgTint: 'cool', contrast: 'normal', uiScale: 100, arrows: 'arrow', iconWeight: 'medium' } },
+	{ id: 'forest', name: 'Лес', theme: { darkTheme: true, accent: 'green', bgTint: 'warm', contrast: 'normal', uiScale: 100, arrows: 'angle', iconWeight: 'medium' } },
+	{ id: 'sharp', name: 'Чёткий', theme: { darkTheme: true, accent: 'yellow', bgTint: 'deep', contrast: 'high', uiScale: 110, arrows: 'heavy', iconWeight: 'medium' } },
+	{ id: 'paper', name: 'Бумага', theme: { darkTheme: false, accent: '#c0703a', bgTint: 'warm', contrast: 'normal', uiScale: 100, arrows: 'tri', iconWeight: 'medium' } },
+	{ id: 'daylight', name: 'День', theme: { darkTheme: false, accent: 'default', bgTint: 'cool', contrast: 'normal', uiScale: 100, arrows: 'tri', iconWeight: 'medium' } },
 ];
-const THEME_KEYS = ['darkTheme', 'accent', 'bgTint', 'contrast', 'uiScale', 'arrows'];
+const THEME_KEYS = ['darkTheme', 'accent', 'bgTint', 'contrast', 'uiScale', 'arrows', 'iconWeight'];
+const iconK = (w) => (ICON_WEIGHTS[w] || ICON_WEIGHTS.medium).k;
 
 function accentList() {
 	return Object.entries(ACCENTS).map(([id, a]) => ({ id, name: a.name, color: a.color }));
@@ -89,7 +96,8 @@ function themePayload(settings) {
 		onAccent: luminance > 0.55 ? '#1d1d1f' : '#ffffff', // чтобы текст на жёлтой кнопке читался
 		vars: vars(settings),
 		scale: (UI_SCALES.includes(settings.uiScale) ? settings.uiScale : 100) / 100,
+		iconK: iconK(settings.iconWeight),
 	};
 }
 
-module.exports = { ACCENTS, HEX, TINTS, CONTRASTS, UI_SCALES, PRESETS, PALETTES, THEME_KEYS, accentList, accentColor, themePayload };
+module.exports = { ACCENTS, HEX, TINTS, CONTRASTS, UI_SCALES, ICON_WEIGHTS, PRESETS, PALETTES, THEME_KEYS, accentList, accentColor, themePayload, iconK };

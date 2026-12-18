@@ -16,7 +16,7 @@ const stub = new Proxy({
 }, handler);
 Module._load = function (req, ...a) { return req === 'electron' ? stub : orig.call(this, req, ...a); };
 const dir = path.join(__dirname, '..', '..');
-const skip = new Set(['main.js', 'boot.js', 'eslint.config.js', 'renderer.js', 'popup.js', 'find.js', 'error.js']);
+const skip = new Set(['main.js', 'boot.js', 'eslint.config.js', 'renderer.js', 'popup.js', 'find.js', 'error.js', 'palette.js']);
 const mods = fs.readdirSync(dir).filter((f) => f.endsWith('.js') && !skip.has(f) && !/^preload/.test(f));
 const errors = [];
 for (const m of mods) {

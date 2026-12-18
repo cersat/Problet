@@ -1,0 +1,95 @@
+body.tor-page main {
+	max-width: 720px;
+	margin: 0 auto;
+	padding: 48px 24px;
+}
+
+body.tor-page .hero {
+	display: flex;
+	align-items: center;
+	gap: 18px;
+	margin-bottom: 22px;
+}
+
+body.tor-page .logo {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 64px;
+	height: 64px;
+	border-radius: 18px;
+	background: var(--panel);
+	color: #7ed491;
+}
+
+body.tor-page h1 {
+	margin: 0 0 4px;
+	font-size: 28px;
+}
+
+body.tor-page .state { color: var(--muted); }
+body.tor-page .state.ok { color: var(--ok); }
+body.tor-page .state.bad { color: var(--danger); }
+
+body.tor-page .bar {
+	height: 6px;
+	border-radius: 3px;
+	background: var(--panel);
+	overflow: hidden;
+	margin-bottom: 18px;
+}
+
+body.tor-page .bar > div {
+	height: 100%;
+	width: 0;
+	background: #7ed491;
+	transition: width 0.3s;
+}
+
+body.tor-page .target { word-break: break-all; }
+
+body.tor-page .grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+	gap: 10px;
+	margin: 18px 0;
+}
+
+body.tor-page .cell {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 12px 14px;
+	border-radius: 10px;
+	background: var(--panel);
+}
+
+body.tor-page .cell span {
+	color: var(--muted);
+	font-size: 12px;
+}
+
+body.tor-page .cell b {
+	font-weight: 500;
+	word-break: break-all;
+}
+
+body.tor-page .actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px;
+	margin-bottom: 18px;
+}
+
+body.tor-page a.button {
+	display: inline-flex;
+	align-items: center;
+	padding: 6px 14px;
+	border: 1px solid var(--border-strong);
+	border-radius: 6px;
+	background: var(--control);
+	color: inherit;
+	text-decoration: none;
+}
+
+body.tor-page a.button:hover { background: var(--hover); }

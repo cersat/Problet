@@ -111,6 +111,10 @@ function decrypt(text) {
 	}
 }
 
+// Заголовки входа в аккаунт для других частей браузера (Problet Share): токен наружу не отдаём, только готовые заголовки
+const authHeaders = () => (acc ? { Authorization: 'Bearer ' + acc.token, 'X-Nick': acc.nick } : null);
+const nick = () => (acc ? acc.nick : '');
+
 const hashOf = (v) => crypto.createHash('sha256').update(JSON.stringify(v)).digest('hex');
 
 // ---------- Сервер ----------
@@ -476,4 +480,4 @@ function init(d) {
 	soon(15000);
 }
 
-module.exports = { suggestAddon, cancelLogin, setTwoFactor, approve, siteUrl: url, exportAccount, writeImportedAccount, init, status, register, login, logout, run, soon, derive, hashOf, devices, removeDevice, touchTabs, remoteTabs };
+module.exports = { authHeaders, nick, suggestAddon, cancelLogin, setTwoFactor, approve, siteUrl: url, exportAccount, writeImportedAccount, init, status, register, login, logout, run, soon, derive, hashOf, devices, removeDevice, touchTabs, remoteTabs };

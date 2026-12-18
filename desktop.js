@@ -37,6 +37,19 @@ function launcherScript(appImage, userData) {
 	].join('\n');
 }
 
+// Скрипт open.sh, через который запускают Problet ярлыки (и браузера, и веб-приложений); переписывается, только если изменился
+function writeOpenScript(appImage, userData, home) {
+	const bin = path.join(home, '.local', 'share', 'problet');
+	fs.mkdirSync(bin, { recursive: true });
+	const script = path.join(bin, 'open.sh');
+	const text = launcherScript(appImage, userData);
+	let same = false;
+	try { same = fs.readFileSync(script, 'utf8') === text; } catch (e) { /* ещё не создан */ }
+	if (!same) fs.writeFileSync(script, text);
+	fs.chmodSync(script, 0o755);
+	return script;
+}
+
 // Ярлык для AppImage: в меню приложений он сам не появляется, а без ярлыка система не может назначить браузер по умолчанию
 function writeLauncher(appImage, iconSource, home, userData) {
 	const apps = path.join(home, '.local', 'share', 'applications');
@@ -47,9 +60,7 @@ function writeLauncher(appImage, iconSource, home, userData) {
 	fs.mkdirSync(bin, { recursive: true });
 	const icon = path.join(icons, 'problet.png');
 	fs.copyFileSync(iconSource, icon);
-	const script = path.join(bin, 'open.sh');
-	fs.writeFileSync(script, launcherScript(appImage, userData));
-	fs.chmodSync(script, 0o755);
+	const script = writeOpenScript(appImage, userData, home);
 	const exec = '"' + script.replace(/(["`$\\])/g, '\\$1') + '"';
 	const file = path.join(apps, 'problet.desktop');
 	fs.writeFileSync(file, [
@@ -145,4 +156,4 @@ function installCommand(exePath, home, platform = process.platform, env = proces
 	return null;
 }
 
-module.exports = { writeLauncher, startInbox, hasFuse, installCommand };
+module.exports = { writeLauncher, writeOpenScript, startInbox, hasFuse, installCommand };

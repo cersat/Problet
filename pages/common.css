@@ -1133,6 +1133,7 @@ dialog textarea { display: block; width: 100%; margin-top: 5px; padding: 8px; bo
 .data-row .acts.col input[type=password] { width: auto; }
 .data-row .acts { display: flex; gap: 8px; flex: none; flex-wrap: wrap; justify-content: flex-end; }
 #ext-list .data-row:first-of-type { border-top: 1px solid var(--border); padding-top: 10px; }
+.data-row.webapp .what input[type=text] { width: 100%; max-width: 360px; font-weight: 600; }
 
 /* Свой акцентный цвет: кружок с палитрой */
 .swatch.own { position: relative; cursor: pointer; }
@@ -1259,3 +1260,7 @@ button.danger.solid:hover { filter: brightness(1.12); background: var(--danger);
 	padding-left: 12px;
 	border-left: 2px solid var(--border);
 }
+
+/* Контейнеры и веб-панели в настройках */
+.data-row .cdot { flex: none; width: 14px; height: 14px; border-radius: 50%; margin: 0 7px; }
+.data-row .acts input[type=text] { margin-top: 0 !important; width: 220px; }

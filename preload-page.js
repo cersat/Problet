@@ -8,6 +8,7 @@ function applyTheme(t) {
 	root.style.setProperty('--accent', t.accent);
 	root.style.setProperty('--accent-soft', t.accentSoft);
 	root.style.setProperty('--on-accent', t.onAccent);
+	root.style.setProperty('--icon-k', String(t.iconK || 1)); // «Толщина иконок»: во сколько раз линии значков толще обычных
 	for (const [k, v] of Object.entries(t.vars || {})) root.style.setProperty(k, v); // оттенок фона и контраст
 }
 function watchTheme() {
@@ -33,6 +34,8 @@ if (isToolbar) {
 		activateTab: (id) => ipcRenderer.send('tab-activate', id),
 		closeTab: (id) => ipcRenderer.send('tab-close', id),
 		tabMenu: (id) => ipcRenderer.send('tab-menu', id),
+		tabMute: (id) => ipcRenderer.send('tab-mute', id),
+		webPanelsMenu: () => ipcRenderer.send('webpanels-menu'),
 		tabRename: (id, name) => ipcRenderer.send('tab-rename', id, name),
 		onTabRename: (cb) => ipcRenderer.on('tab-rename', (_e, id) => cb(id)),
 		tabsScale: (v) => ipcRenderer.send('tabs-scale', v),
@@ -126,6 +129,31 @@ if (location.protocol === 'problet:' && !isToolbar) {
 		pwExport: (master) => call('pw:export', master),
 		pwImport: (master) => call('pw:import', master),
 		onChange: (cb) => ipcRenderer.on('data-changed', (_e, kinds) => cb(kinds)),
+		onEgg: (cb) => ipcRenderer.on('egg', (_e, msg) => cb(msg)), // пасхалки в таблице символов: день начался или закончился, выключатель в «Теме»
+		webappsList: () => call('webapps:list'),
+		qrGet: () => call('qr:get'),
+		shareGet: () => call('share:get'),
+		shareSet: (opts) => call('share:set', opts),
+		shareStop: () => call('share:stop'),
+		shareCopyLink: () => call('share:copy-link'),
+		shareOpenInvite: (id) => call('share:open-invite', String(id)),
+		shareWatch: () => call('share:watch'),
+		shareInput: (events) => call('share:input', events),
+		onShare: (cb) => ipcRenderer.on('share:event', (_e, ev, data) => cb(ev, data)),
+		newsGet: () => call('news:get'),
+		containerRemove: (id) => call('containers:remove', id),
+		containerOpen: (id) => call('containers:open', id),
+		webappOpen: (id) => call('webapps:open', id),
+		webappRename: (id, name) => call('webapps:rename', id, name),
+		webappRemove: (id) => call('webapps:remove', id),
+		webappShortcuts: () => call('webapps:shortcuts'),
+		torState: () => call('tor:state'),
+		torStart: () => call('tor:start'),
+		torRestart: () => call('tor:restart'),
+		torOpen: (url) => call('tor:open', url),
+		smallwebState: () => call('smallweb:state'),
+		smallwebForgetHost: (key) => call('smallweb:forget-host', key),
+		smallwebRemoveIdentity: (id) => call('smallweb:remove-identity', id),
 		adblockStats: () => call('adblock:stats'),
 		versionInfo: () => call('version:info'),
 		parentalStatus: () => call('parental:status'),

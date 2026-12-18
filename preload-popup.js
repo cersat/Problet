@@ -8,6 +8,7 @@ function applyTheme(t) {
 	root.style.setProperty('--accent', t.accent);
 	root.style.setProperty('--accent-soft', t.accentSoft);
 	root.style.setProperty('--on-accent', t.onAccent);
+	root.style.setProperty('--icon-k', String(t.iconK || 1)); // «Толщина иконок»: во сколько раз линии значков толще обычных
 	for (const [k, v] of Object.entries(t.vars || {})) root.style.setProperty(k, v); // оттенок фона и контраст
 }
 function watchTheme() {

@@ -20,6 +20,7 @@ function isolated(name) {
 			XDG_STATE_HOME: path.join(dir, 'state'),
 			XDG_DATA_HOME: path.join(dir, 'share'),
 			PROBLET_PC_DIR: path.join(dir, 'pc'),
+			PROBLET_NEWS_URL: 'off', // новости с сервера не открываются вкладкой посреди чужих тестов
 			LANG: 'C.UTF-8',
 			LC_ALL: 'C.UTF-8',
 		},

@@ -2,6 +2,7 @@
 // Файл общий: его читает главный процесс (require) и страница настроек (тег script).
 (function (root) {
 	const ACTIONS = [
+		{ id: 'palette', label: 'Палитра команд', key: 'Ctrl+K' },
 		{ id: 'address', label: 'Адресная строка', key: 'Ctrl+L' },
 		{ id: 'newTab', label: 'Новая вкладка', key: 'Ctrl+T' },
 		{ id: 'closeTab', label: 'Закрыть вкладку', key: 'Ctrl+W' },
@@ -12,6 +13,7 @@
 		{ id: 'reopenTab', label: 'Открыть закрытую вкладку', key: 'Ctrl+Shift+T' },
 		{ id: 'tabsMenu', label: 'Список вкладок', key: 'Ctrl+Shift+A' },
 		{ id: 'incognito', label: 'Новая вкладка инкогнито', key: 'Ctrl+Shift+N' },
+		{ id: 'torTab', label: 'Новая вкладка Tor', key: 'Alt+Shift+N' },
 		{ id: 'pin', label: 'Закрепить вкладку', key: 'Ctrl+Shift+P' },
 		{ id: 'back', label: 'Назад', key: 'Alt+Left' },
 		{ id: 'forward', label: 'Вперёд', key: 'Alt+Right' },
@@ -39,6 +41,11 @@
 		{ id: 'translate', label: 'Перевести страницу', key: 'Ctrl+Shift+Y' },
 		{ id: 'readAloud', label: 'Прочитать вслух (выделенное или страницу); повторно — остановить', key: 'Ctrl+Alt+R' },
 		{ id: 'darkPage', label: 'Тёмная тема страницы', key: 'Ctrl+Shift+L' },
+		{ id: 'installApp', label: 'Установить сайт как приложение', key: '' },
+		{ id: 'muteTab', label: 'Выключить или включить звук вкладки', key: '' },
+		{ id: 'qrCode', label: 'QR-код страницы', key: '' },
+		{ id: 'share', label: 'Problet Share', key: '' },
+		{ id: 'webPanel', label: 'Показать или скрыть веб-панель', key: '' },
 		{ id: 'devtools', label: 'Инструменты разработчика', key: 'F12' },
 	];
 

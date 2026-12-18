@@ -455,6 +455,37 @@ body[data-tabs="right"] .newtab {
 .tab.incognito.active { box-shadow: inset 0 2px 0 #a68bff; }
 body[data-tabs="bottom"] .tab.incognito.active { box-shadow: inset 0 -2px 0 #a68bff; }
 .tabs.side .tab.incognito.active { box-shadow: inset 3px 0 0 #a68bff; }
+.tab .incog.tor { color: #7ed491; }
+
+/* Звук вкладки: щелчок выключает и включает звук */
+.tab .audio {
+	width: 20px;
+	height: 20px;
+	flex: none;
+	border-radius: 10px;
+	color: var(--muted);
+}
+.tab .audio:hover { background: var(--hover); color: var(--text); }
+.tab .audio.muted { color: var(--danger); }
+.tab.pinned .audio { width: 16px; height: 16px; margin-left: -2px; }
+
+/* Автообновление и контейнер: значки у названия, у контейнера ещё цветная полоска */
+.tab .refresh, .tab .cont {
+	display: flex;
+	flex: none;
+	color: var(--muted);
+}
+.tab .cont { color: var(--container); }
+.tab.pinned .refresh, .tab.pinned .cont { display: none; }
+.tab.contained { box-shadow: inset 0 -2px 0 var(--container); }
+body[data-tabs="bottom"] .tab.contained { box-shadow: inset 0 2px 0 var(--container); }
+.tabs.side .tab.contained { box-shadow: inset 3px 0 0 var(--container); }
+@container (max-width: 56px) {
+	.tab .refresh, .tab .cont { display: none; }
+}
+.tab.tor.active { box-shadow: inset 0 2px 0 #7ed491; }
+body[data-tabs="bottom"] .tab.tor.active { box-shadow: inset 0 -2px 0 #7ed491; }
+.tabs.side .tab.tor.active { box-shadow: inset 3px 0 0 #7ed491; }
 
 .off { display: none !important; }
 
@@ -478,6 +509,12 @@ body[data-tabs="bottom"] .tab.incognito.active { box-shadow: inset 0 -2px 0 #a68
 }
 
 .winctl button.close-win:hover:not(:disabled) {
+	background: #d94b4b;
+	color: #fff;
+}
+
+/* Отдельная кнопка «Закрыть окно»: обычная кнопка панели, при наведении красная */
+button.winclose:hover:not(:disabled) {
 	background: #d94b4b;
 	color: #fff;
 }
@@ -691,6 +728,7 @@ body[data-tabs="bottom"] .tabs.two .tab.active { box-shadow: inset 0 -2px 0 var(
 .tabbar:not(.has-sp) .tabs.two.scroll:not(.side) { grid-template-columns: repeat(var(--n, 1), minmax(190px, 1fr)); }
 
 #translate.active { color: var(--accent); }
+[id="share"].active, [id^="share~"].active { color: var(--accent); }
 
 /* Внутренние страницы (виртуальные вкладки): рамки поверх области страницы */
 .vhost { position: fixed; display: none; z-index: 50; background: var(--bg); }

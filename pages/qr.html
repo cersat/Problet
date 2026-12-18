@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ru">
+<head>
+	<meta charset="utf-8">
+	<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:">
+	<script src="i18n-en.js"></script>
+	<script src="i18n.js"></script>
+	<title>QR-код страницы</title>
+	<link rel="stylesheet" href="theme.css">
+	<link rel="stylesheet" href="common.css">
+	<link rel="stylesheet" href="qr.css">
+</head>
+<body class="qr-page">
+	<h1>QR-код страницы</h1>
+	<div id="code" class="code" hidden><img id="img" alt=""></div>
+	<p id="err" class="err" hidden></p>
+	<p id="url" class="url" translate="no"></p>
+	<p class="hint">Наведи камеру телефона, чтобы открыть эту страницу на нём</p>
+	<script src="qr.js"></script>
+</body>
+</html>
