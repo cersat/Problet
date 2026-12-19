@@ -240,6 +240,11 @@ module.exports = {
 		const hp = id1.build('chrome', '9.3.0', false, true);
 		h = id1.applyHeaders({ 'User-Agent': 'x', 'sec-ch-ua': 'x', 'sec-ch-ua-platform': '"Linux"', 'sec-ch-ua-platform-version': '"6"', 'sec-ch-ua-mobile': '?0', 'sec-ch-ua-arch': '"x86"', 'sec-ch-ua-bitness': '"64"', 'sec-ch-ua-model': '""', 'sec-ch-ua-full-version-list': 'x' }, hp, false);
 		t.check('скрыть систему: Sec-CH-UA-* — одинаковые у всех значения, бренды на месте', h['sec-ch-ua-platform'] === '"Windows"' && h['sec-ch-ua-platform-version'] === '"10.0.0"' && h['sec-ch-ua-arch'] === '"x86"' && h['sec-ch-ua-bitness'] === '"64"' && h['sec-ch-ua-mobile'] === '?0' && /Chromium/.test(h['sec-ch-ua']) && /Chromium/.test(h['sec-ch-ua-full-version-list']), h);
+		// Бренды как у Chromium: шум и порядок зависят от версии движка, а рамки чужих сайтов и воркеры получают настоящие бренды
+		const pb = id1.build('problet', '9.3.0');
+		t.check('бренд-шум в Sec-CH-UA — как у Chromium, а не выдуманный', pb.brands.length === 3 && pb.brands.some((b) => /^Not.A.Brand$/.test(b.brand) && ['8', '99', '24'].includes(b.version)) && pb.brands.some((b) => b.brand === 'Chromium') && pb.brands.some((b) => b.brand === 'Problet'), pb.brands);
+		h = id1.applyHeaders({ 'User-Agent': 'x', 'sec-ch-ua': '"native"', 'sec-ch-ua-full-version-list': '"native-full"' }, pb, false, true);
+		t.check('запрос из рамки или воркера: User-Agent подменён, бренды настоящие', h['User-Agent'] === pb.userAgent && h['sec-ch-ua'] === '"native"' && h['sec-ch-ua-full-version-list'] === '"native-full"', h);
 		const pp = id1.pagePayload(hp, false);
 		t.check('скрыть систему: странице передаётся признак скрытия', pp.hide === true && pp.platform === 'Windows' && pp.userAgent === hp.userAgent, pp);
 	},

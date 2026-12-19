@@ -16,7 +16,24 @@ const CHROME_FULL = /^\d+\.\d+\.\d+\.\d+$/.test(process.versions.chrome || '') ?
 const FIREFOX = '159.0';
 const chromeFull = CHROME_FULL;
 const chromeMajor = chromeFull.split('.')[0];
-const GREASE = { brand: 'Not?A_Brand', version: '99' };
+// Бренд-«шум» (GREASE) и порядок брендов — как их выводит сам Chromium из своей версии. Тогда Sec-CH-UA и navigator.userAgentData
+// совпадают с тем, что видят рамки чужих сайтов и воркеры (туда подмена не доходит), а проверки вроде Cloudflare не находят расхождений
+const GREASE_CHARS = [' ', '(', ':', '-', '.', '/', ')', ';', '=', '?', '_'];
+const GREASE_VERSIONS = ['8', '99', '24'];
+const ORDERS = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+const seed = Number(chromeMajor) || 0;
+const GREASE = { brand: 'Not' + GREASE_CHARS[seed % 11] + 'A' + GREASE_CHARS[(seed + 1) % 11] + 'Brand', version: GREASE_VERSIONS[seed % 3] };
+// Список из трёх брендов: шум, Chromium и свой бренд — в порядке Chromium для этой версии
+function ordered(grease, chromium, own) {
+	const list = [];
+	const order = ORDERS[seed % 6];
+	list[order[0]] = grease;
+	list[order[1]] = chromium;
+	list[order[2]] = own;
+	return list;
+}
+const brandsWith = (name, version) => ordered(GREASE, { brand: 'Chromium', version: chromeMajor }, { brand: name, version });
+const fullBrandsWith = (name, version) => ordered({ brand: GREASE.brand, version: GREASE.version + '.0.0.0' }, { brand: 'Chromium', version: chromeFull }, { brand: name, version });
 
 const fmt = (list) => list.map((b) => '"' + b.brand + '";v="' + b.version + '"').join(', ');
 
@@ -48,8 +65,8 @@ function build(kind, appVersion, plain, hide) {
 		return {
 			kind,
 			userAgent: chromeUa,
-			brands: [GREASE, { brand: 'Chromium', version: chromeMajor }, { brand: 'Google Chrome', version: chromeMajor }],
-			fullBrands: [{ brand: GREASE.brand, version: '99.0.0.0' }, { brand: 'Chromium', version: chromeFull }, { brand: 'Google Chrome', version: chromeFull }],
+			brands: brandsWith('Google Chrome', chromeMajor),
+			fullBrands: fullBrandsWith('Google Chrome', chromeFull),
 			platform: platformName,
 			full: chromeFull,
 			hide: !!hide,
@@ -70,8 +87,8 @@ function build(kind, appVersion, plain, hide) {
 	return {
 		kind: 'problet',
 		userAgent: chromeUa + ' Problet/' + (appVersion || '0'),
-		brands: [GREASE, { brand: 'Chromium', version: chromeMajor }, { brand: 'Problet', version: appMajor }],
-		fullBrands: [{ brand: GREASE.brand, version: '99.0.0.0' }, { brand: 'Chromium', version: chromeFull }, { brand: 'Problet', version: appVersion || '0' }],
+		brands: brandsWith('Problet', appMajor),
+		fullBrands: fullBrandsWith('Problet', appVersion || '0'),
 		platform: platformName,
 		full: chromeFull,
 		hide: !!hide,
@@ -81,8 +98,9 @@ function build(kind, appVersion, plain, hide) {
 // Client Hints при «Скрывать метаданные системы»: самые частые значения, а не настоящие
 const HIDDEN_CH = { 'sec-ch-ua-platform': '"Windows"', 'sec-ch-ua-platform-version': '"10.0.0"', 'sec-ch-ua-arch': '"x86"', 'sec-ch-ua-bitness': '"64"', 'sec-ch-ua-model': '""', 'sec-ch-ua-mobile': '?0', 'sec-ch-ua-wow64': '?0' };
 
-// Подменяет заголовки запроса (headers изменяется на месте)
-function applyHeaders(headers, profile, dnt) {
+// Подменяет заголовки запроса (headers изменяется на месте).
+// nativeBrands: запрос из рамки чужого сайта или воркера — там navigator.userAgentData настоящий, поэтому бренды в Sec-CH-UA тоже оставляем настоящими
+function applyHeaders(headers, profile, dnt, nativeBrands) {
 	for (const key of Object.keys(headers)) {
 		const l = key.toLowerCase();
 		if (l === 'user-agent') {
@@ -91,6 +109,7 @@ function applyHeaders(headers, profile, dnt) {
 			if (!profile.brands) delete headers[key];
 			else if (profile.hide && HIDDEN_CH[l] !== undefined) headers[key] = HIDDEN_CH[l]; // система и железо — одинаковые у всех
 			else if (profile.hide && !['sec-ch-ua', 'sec-ch-ua-full-version-list', 'sec-ch-ua-full-version'].includes(l)) delete headers[key];
+			else if (nativeBrands) continue;
 			else if (l === 'sec-ch-ua') headers[key] = fmt(profile.brands);
 			else if (l === 'sec-ch-ua-full-version-list') headers[key] = fmt(profile.fullBrands);
 			else if (l === 'sec-ch-ua-full-version') headers[key] = '"' + profile.full + '"';

@@ -4159,6 +4159,8 @@ function refreshIdentity() {
 	const hide = !!settings().hideSystem;
 	profile = identity.build(settings().maskAs, app.getVersion(), false, hide);
 	plainProfile = identity.build('problet', app.getVersion(), true, hide);
+	// Рамки чужих сайтов (например, флажок Cloudflare) и воркеры берут общий User-Agent приложения, а не вкладки: без этого там видно «Electron» и строка не совпадает с заголовком
+	app.userAgentFallback = profile.userAgent;
 	session.defaultSession.setUserAgent(profile.userAgent);
 	if (incSession) incSession.setUserAgent(profile.userAgent);
 	for (const ses of containerSessions.values()) ses.setUserAgent(profile.userAgent);
@@ -4234,12 +4236,24 @@ function startIdentity(ses) {
 	attachIdentity(ses, true);
 }
 
+// Запрос не из верхнего окна вкладки (рамка, воркер): preload-page.js подменяет navigator только в верхнем окне, а здесь сайт видит настоящий navigator.userAgentData
+function fromNativeFrame(details) {
+	if (details.resourceType === 'mainFrame') return false;
+	if (details.resourceType === 'subFrame') return true;
+	try {
+		const f = details.frame;
+		return !f || !!f.parent;
+	} catch (e) {
+		return true;
+	}
+}
+
 // Единственный обработчик заголовков запроса: кеш (только в обычной сессии), затем маскировка и DNT
 function attachIdentity(ses, withCache) {
 	ses.webRequest.onBeforeSendHeaders({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
 		const headers = { ...details.requestHeaders };
 		if (withCache) cache.tweakRequest(details, headers);
-		identity.applyHeaders(headers, profileFor(details.url), settings().dnt);
+		identity.applyHeaders(headers, profileFor(details.url), settings().dnt, fromNativeFrame(details));
 		netp.requestHeaders(details, headers, settings(), !withCache);
 		addons.requestHeaders(details, headers);
 		if (!safeMode) extapi.requestHeaders(details, headers);
