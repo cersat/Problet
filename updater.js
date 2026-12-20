@@ -1,7 +1,8 @@
 // Автообновление: смотрим релиз «latest» в GitHub, сравниваем версию из имён файлов с текущей.
 // Linux (AppImage): скачиваем новый файл и подменяем им запущенный, после перезапуска работает новая версия.
 // Windows: скачиваем установщик и запускаем его тихо поверх текущей версии (если программа из zip, распаковываем новый zip поверх неё). macOS: скачиваем .dmg в «Загрузки» и открываем его (приложение не подписано, заменить себя оно не может, перетащить в «Программы» нужно самому).
-// Linux (папка из .tar.gz): скачиваем архив и распаковываем поверх папки программы после выхода, если в папку можно писать.
+// Linux (папка из .tar.gz): скачиваем архив и распаковываем его в отдельную папку рядом, а перед выходом переименованием подменяем ею файлы программы, если в папку можно писать.
+// Распаковка поверх живой папки после выхода оставляла обрезанный файл запуска, когда её прерывали (служба systemd убивает все процессы службы, кончилось место)
 // Остальные сборки: открываем страницу релиза.
 
 const fs = require('fs');
@@ -356,13 +357,14 @@ async function prepare() {
 		} else if (mode() === 'tar') {
 			const file = path.join(os.tmpdir(), asset.name);
 			await download(asset.url, file);
-			const strip = tarStrip(await tarList(file), path.basename(process.execPath));
-			if (strip < 0) {
+			try {
+				const exeName = path.basename(process.execPath);
+				const strip = tarStrip(await tarList(file), exeName);
+				if (strip < 0) throw new Error('В скачанном архиве нет файла запуска программы, обновление отменено');
+				state.file = await tarStage(file, path.dirname(process.execPath), strip, exeName);
+			} finally {
 				fs.rmSync(file, { force: true });
-				throw new Error('В скачанном архиве нет файла запуска программы, обновление отменено');
 			}
-			state.file = file;
-			tarStripCount = strip;
 			set({ status: 'ready', progress: 100 });
 		} else {
 			const file = path.join(mode() === 'dmg' ? app.getPath('downloads') : os.tmpdir(), asset.name);
@@ -404,7 +406,11 @@ function installDirWritable() {
 	}
 }
 
-let tarStripCount = 0; // сколько верхних папок архива отбросить при распаковке (в архиве файлы могут лежать в общей папке)
+// Новая версия распаковывается в папку STAGE внутри папки программы (та же файловая система, поэтому подмена — быстрые переименования),
+// а прежние файлы при подмене получают приставку OLD и удаляются при следующем запуске
+const STAGE = '.problet-update';
+const OLD = '.problet-old-';
+let cleaning = Promise.resolve();
 
 function tarList(file) {
 	return new Promise((resolve, reject) => {
@@ -423,13 +429,69 @@ function tarStrip(listing, exeName) {
 	return best;
 }
 
-// Скрипт ждёт, пока браузер закроется, распаковывает архив поверх папки программы (до трёх попыток) и запускает её снова.
-// Аргументы: 1 — pid, 2 — архив, 3 — папка, 4 — файл запуска, 5 — число отбрасываемых папок, дальше — аргументы запуска
+// Остатки прошлого обновления (недораспакованная новая версия, прежние файлы после подмены) убираем в фоне при запуске
+function tarCleanup(dir) {
+	let names = [];
+	try {
+		names = fs.readdirSync(dir).filter((n) => n === STAGE || n.startsWith(OLD));
+	} catch (e) { /* папка недоступна: убирать нечего */ }
+	cleaning = Promise.all(names.map((n) => fs.promises.rm(path.join(dir, n), { recursive: true, force: true }).catch(() => {})));
+	return cleaning;
+}
+
+// Распаковываем архив в отдельную папку. Живые файлы программы при этом не трогаются: если распаковка оборвётся, работает прежняя версия
+async function tarStage(file, dir, strip, exeName) {
+	await cleaning;
+	const stage = path.join(dir, STAGE);
+	fs.rmSync(stage, { recursive: true, force: true });
+	fs.mkdirSync(stage);
+	try {
+		await new Promise((resolve, reject) => {
+			execFile('tar', ['-xzf', file, '-C', stage, '--strip-components=' + strip], { maxBuffer: 64 * 1024 * 1024 }, (err) => (err ? reject(new Error('Не удалось распаковать скачанный архив, обновление отменено: ' + err.message)) : resolve()));
+		});
+		const st = fs.statSync(path.join(stage, exeName));
+		if (!st.isFile() || !st.size) throw new Error('В распакованном архиве нет файла запуска программы, обновление отменено');
+	} catch (e) {
+		fs.rmSync(stage, { recursive: true, force: true });
+		throw e;
+	}
+	return stage;
+}
+
+// Подмена: каждый файл и папку верхнего уровня новой версии ставим на место прежних переименованием.
+// Если хоть одно переименование не удалось, всё возвращается как было. Файлы, которых нет в архиве (например, папка data), не трогаются
+function tarSwap(stage, dir) {
+	const done = [];
+	try {
+		for (const name of fs.readdirSync(stage)) {
+			const step = { live: path.join(dir, name), old: path.join(dir, OLD + name), from: path.join(stage, name), had: false, moved: false };
+			fs.rmSync(step.old, { recursive: true, force: true });
+			try {
+				fs.lstatSync(step.live);
+				step.had = true;
+			} catch (e) { /* в прежней версии такого файла не было */ }
+			if (step.had) fs.renameSync(step.live, step.old);
+			done.push(step);
+			fs.renameSync(step.from, step.live);
+			step.moved = true;
+		}
+	} catch (e) {
+		for (const step of done.reverse()) {
+			try {
+				if (step.moved) fs.renameSync(step.live, step.from);
+				if (step.had) fs.renameSync(step.old, step.live);
+			} catch (e2) { /* возвращаем всё, что получится */ }
+		}
+		throw new Error('Не удалось заменить файлы программы, обновление отменено: ' + ((e && e.message) || e));
+	}
+	fs.rmSync(stage, { recursive: true, force: true });
+}
+
+// После подмены скрипт ждёт, пока браузер закроется, и запускает новую версию.
+// Аргументы: 1 — pid, 2 — файл запуска, дальше — аргументы запуска
 const TAR_SCRIPT = [
 	'n=0; while kill -0 "$1" 2>/dev/null && [ $n -lt 60 ]; do n=$((n+1)); sleep 1; done',
-	'n=0; until tar -xzf "$2" -C "$3" --strip-components="$5" || [ $n -ge 2 ]; do n=$((n+1)); sleep 2; done',
-	'rm -f "$2"',
-	'exe="$4"; shift 5',
+	'exe="$2"; shift 2',
 	'exec "$exe" "$@"',
 ].join('\n');
 
@@ -475,6 +537,14 @@ async function apply() {
 	}
 	if (state.status === 'available') await prepare();
 	if (state.status !== 'ready') return;
+	if (mode() === 'tar') {
+		try {
+			tarSwap(state.file, path.dirname(process.execPath));
+		} catch (e) {
+			set({ status: 'error', message: String((e && e.message) || e) });
+			return;
+		}
+	}
 	if (hooks.beforeRestart) hooks.beforeRestart();
 	if (mode() === 'appimage') {
 		restartAppImage();
@@ -484,7 +554,8 @@ async function apply() {
 		spawn(state.file, ['--updated', '/S', '--force-run'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
 		app.quit();
 	} else if (mode() === 'tar') {
-		spawn('/bin/sh', ['-c', TAR_SCRIPT, 'problet-update', String(process.pid), state.file, path.dirname(process.execPath), process.execPath, String(tarStripCount), ...process.argv.slice(1)], { detached: true, stdio: 'ignore' }).unref();
+		// Файлы уже подменены: если скрипт не дождётся (служба systemd завершает все процессы службы), служба сама запустит новую версию
+		spawn('/bin/sh', ['-c', TAR_SCRIPT, 'problet-update', String(process.pid), process.execPath, ...process.argv.slice(1)], { detached: true, stdio: 'ignore' }).unref();
 		app.quit();
 	} else if (mode() === 'zip') {
 		const bat = path.join(os.tmpdir(), 'problet-update.bat');
@@ -504,6 +575,7 @@ const BUILDING_EVERY = 2;
 function schedule(opts) {
 	if (timer) clearInterval(timer);
 	loadCache();
+	if (mode() === 'tar') tarCleanup(path.dirname(process.execPath));
 	let last = 0;
 	const run = async (startup) => {
 		if (busy || state.status === 'ready') return;
@@ -527,4 +599,4 @@ function schedule(opts) {
 
 const hooks = {}; // beforeRestart: главный процесс сохраняет окно и сессию перед перезапуском в новую версию
 
-module.exports = { TAR_SCRIPT, tarStrip, hooks, setChannel, stableFor, stableTag, isBeta, seriesOf, looksLikeAppImage, restartAppImage, check, prepare, apply, getState, onChange, schedule, isNewer, pickAsset };
+module.exports = { TAR_SCRIPT, tarStrip, tarStage, tarSwap, tarCleanup, hooks, setChannel, stableFor, stableTag, isBeta, seriesOf, looksLikeAppImage, restartAppImage, check, prepare, apply, getState, onChange, schedule, isNewer, pickAsset };

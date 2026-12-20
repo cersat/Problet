@@ -187,26 +187,46 @@ module.exports = {
 			t.check('кнопки окна: размер, вид и порядок сохраняются', w1.size === 120 && w1.style === 'problet' && w1.order === 'close,max,min', w1);
 		}
 
-		// Обновление Linux-сборки из .tar.gz: сколько папок отбросить, и скрипт распаковывает архив поверх папки программы
+		// Обновление Linux-сборки из .tar.gz: сколько папок отбросить, распаковка в отдельную папку, подмена переименованием и перезапуск
 		t.check('в архиве файл запуска лежит в общей папке: отбросить одну', upd.tarStrip('Problet-9.7.0/\nProblet-9.7.0/problet\nProblet-9.7.0/locales/en.pak\n', 'problet') === 1);
 		t.check('в архиве файл запуска в корне: ничего не отбрасывать', upd.tarStrip('./problet\n./locales/\n', 'problet') === 0);
 		t.check('в архиве нет файла запуска', upd.tarStrip('a/b.txt\n', 'problet') === -1);
-		{
+		await (async () => {
 			const cp = require('child_process');
 			const src = path.join(t.dir, 'tar-src');
 			const dst = path.join(t.dir, 'tar-dst');
 			fs.mkdirSync(path.join(src, 'Problet-9.7.0', 'locales'), { recursive: true });
 			fs.mkdirSync(path.join(dst, 'locales'), { recursive: true });
-			fs.writeFileSync(path.join(src, 'Problet-9.7.0', 'problet'), '#!/bin/sh\necho "$@" > "$(dirname "$0")/started.txt"\n', { mode: 0o755 });
+			fs.writeFileSync(path.join(src, 'Problet-9.7.0', 'problet'), '#!/bin/sh\necho "$@" > "$(dirname "$0")/started.txt"\n' + 'x'.repeat(4 * 1024 * 1024), { mode: 0o755 });
 			fs.writeFileSync(path.join(src, 'Problet-9.7.0', 'locales', 'ru.pak'), 'новый');
-			fs.writeFileSync(path.join(dst, 'problet'), '#!/bin/sh\necho старый\n', { mode: 0o755 });
+			fs.writeFileSync(path.join(src, 'Problet-9.7.0', 'new.txt'), 'добавлен');
+			const oldExe = '#!/bin/sh\necho старый\n';
+			fs.writeFileSync(path.join(dst, 'problet'), oldExe, { mode: 0o755 });
 			fs.writeFileSync(path.join(dst, 'locales', 'ru.pak'), 'старый');
 			fs.writeFileSync(path.join(dst, 'user.txt'), 'остаётся');
 			const arc = path.join(t.dir, 'Problet-9.7.0-linux-x64.tar.gz');
 			cp.execFileSync('tar', ['-czf', arc, '-C', src, 'Problet-9.7.0']);
-			const r = cp.spawnSync('/bin/sh', ['-c', upd.TAR_SCRIPT, 'problet-update', '99999999', arc, dst, path.join(dst, 'problet'), '1', '--flag', 'x'], { encoding: 'utf8', timeout: 30000 });
-			t.check('скрипт обновления распаковывает архив поверх папки и запускает программу заново', fs.readFileSync(path.join(dst, 'locales', 'ru.pak'), 'utf8') === 'новый' && fs.readFileSync(path.join(dst, 'user.txt'), 'utf8') === 'остаётся' && fs.existsSync(path.join(dst, 'started.txt')) && fs.readFileSync(path.join(dst, 'started.txt'), 'utf8').trim() === '--flag x' && !fs.existsSync(arc), [r.status, r.stderr]);
-		}
+			// Оборванный архив: распаковка падает, живые файлы программы не тронуты, недораспакованной папки не остаётся
+			const cut = path.join(t.dir, 'cut.tar.gz');
+			const whole = fs.readFileSync(arc);
+			fs.writeFileSync(cut, whole.subarray(0, Math.floor(whole.length / 2)));
+			let cutErr = null;
+			try {
+				await upd.tarStage(cut, dst, 1, 'problet');
+			} catch (e) {
+				cutErr = e;
+			}
+			t.check('оборванный архив не распаковывается поверх программы', !!cutErr && fs.readFileSync(path.join(dst, 'problet'), 'utf8') === oldExe && fs.readFileSync(path.join(dst, 'locales', 'ru.pak'), 'utf8') === 'старый' && !fs.existsSync(path.join(dst, '.problet-update')), String(cutErr));
+			// Целый архив: сначала только распаковка рядом, потом подмена
+			const stage = await upd.tarStage(arc, dst, 1, 'problet');
+			t.check('новая версия распаковывается в отдельную папку, программа пока прежняя', fs.readFileSync(path.join(stage, 'locales', 'ru.pak'), 'utf8') === 'новый' && fs.readFileSync(path.join(dst, 'problet'), 'utf8') === oldExe);
+			upd.tarSwap(stage, dst);
+			t.check('подмена ставит новые файлы на место прежних и не трогает чужие', fs.readFileSync(path.join(dst, 'locales', 'ru.pak'), 'utf8') === 'новый' && fs.statSync(path.join(dst, 'problet')).size === fs.statSync(path.join(src, 'Problet-9.7.0', 'problet')).size && fs.readFileSync(path.join(dst, 'new.txt'), 'utf8') === 'добавлен' && fs.readFileSync(path.join(dst, 'user.txt'), 'utf8') === 'остаётся' && !fs.existsSync(stage) && fs.readFileSync(path.join(dst, '.problet-old-problet'), 'utf8') === oldExe);
+			await upd.tarCleanup(dst);
+			t.check('при следующем запуске прежние файлы убираются', !fs.readdirSync(dst).some((n) => n.startsWith('.problet-')), fs.readdirSync(dst));
+			const r = cp.spawnSync('/bin/sh', ['-c', upd.TAR_SCRIPT, 'problet-update', '99999999', path.join(dst, 'problet'), '--flag', 'x'], { encoding: 'utf8', timeout: 30000 });
+			t.check('скрипт обновления запускает программу заново с прежними аргументами', fs.existsSync(path.join(dst, 'started.txt')) && fs.readFileSync(path.join(dst, 'started.txt'), 'utf8').trim() === '--flag x', [r.status, r.stderr]);
+		})();
 
 		// ---------- Папка «Скрытые» ----------
 		const hs = stub.fresh('store.js');

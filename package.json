@@ -1,7 +1,7 @@
 {
   "name": "problet",
   "productName": "Problet",
-  "version": "10.0.2",
+  "version": "10.0.3",
   "description": "Problet — минимальный браузер на Electron",
   "main": "boot.js",
   "scripts": {
