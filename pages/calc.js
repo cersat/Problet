@@ -79,6 +79,15 @@ const lettersOf = (s) => [...new Set((s.replace(FUNC_RE, ' ').match(/[a-z]/gi) |
 
 const eqState = { input: '', off: new Set(), values: {}, radians: false, fractions: false };
 
+// Ответ ядра — общий вид («x = -0.5*b+5.5»), а числа после подстановки значений ядро кладёт в шаг «с подстановкой: x = 4»
+function substitutedAnswer(res) {
+	for (const s of res.steps || []) {
+		const m = /^\s*с подстановкой:\s*(.+)$/.exec(s);
+		if (m) return m[1].trim();
+	}
+	return res.answer;
+}
+
 function tabEquations(pane, preset) {
 	if (preset !== undefined) eqState.input = preset;
 	const input = el('input', { type: 'text', class: 'big', placeholder: '2x+3=11   x^2-4>0   x+y=5; x-y=1   2^10+√16', value: eqState.input, spellcheck: 'false', autocomplete: 'off' });
@@ -119,7 +128,7 @@ function tabEquations(pane, preset) {
 				steps.replaceChildren();
 				return;
 			}
-			out.replaceChildren(el('h4', {}, 'Ответ'), el('div', { class: 'answer' }, res.answer));
+			out.replaceChildren(el('h4', {}, 'Ответ'), el('div', { class: 'answer' }, substitutedAnswer(res)));
 			steps.replaceChildren(...(res.steps && res.steps.length ? [el('summary', {}, 'Решение по шагам'), el('ol', { class: 'steps' }, res.steps.map((s) => el('li', {}, s.replace(/^\d+\.\s*/, ''))))] : []));
 		} catch (e) {
 			showError(out, e);

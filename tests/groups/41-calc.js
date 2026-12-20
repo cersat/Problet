@@ -45,6 +45,11 @@ module.exports = {
 		await b.fe(`d.querySelector('.varrow input[type=checkbox]').click()`);
 		await b.fe(`(() => { const i = d.querySelector('.varrow input[type=text]'); i.value = '4'; i.dispatchEvent(new w.Event('input', { bubbles: true })); })()`);
 		t.check('сделав букву известной, можно задать её значение', await t.waitFor(() => b.fe(`d.querySelector('.answer') && /Верно|верно|=/.test(d.querySelector('.answer').textContent)`), 5000));
+		await b.go('problet://calc/?q=' + encodeURIComponent('2x+b=11'), 2500);
+		await t.waitFor(() => b.fe(`d.querySelectorAll('.varrow').length === 2`), 8000);
+		await b.fe(`[...d.querySelectorAll('.varrow')].find((r) => r.querySelector('.vname').textContent === 'b').querySelector('input[type=checkbox]').click()`);
+		await b.fe(`(() => { const i = [...d.querySelectorAll('.varrow')].find((r) => r.querySelector('.vname').textContent === 'b').querySelector('input[type=text]'); i.value = '3'; i.dispatchEvent(new w.Event('input', { bubbles: true })); })()`);
+		t.check('со значением буквы в ответе число после подстановки (2x+b=11, b = 3 даёт x = 4)', await t.waitFor(() => b.fe(`d.querySelector('.answer') && d.querySelector('.answer').textContent === 'x = 4'`), 8000), await b.fe(`d.querySelector('.answer') && d.querySelector('.answer').textContent`));
 		const tab = async (name) => b.fe(`[...d.querySelectorAll('#tabs button')].find((x) => x.textContent === '${name}').click()`);
 		const waitText = (re) => t.waitFor(() => b.fe(`new w.RegExp(${JSON.stringify(re)}).test(d.getElementById('view').innerText)`), 6000);
 		await tab('НОД / НОК');
