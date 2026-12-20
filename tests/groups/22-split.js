@@ -67,5 +67,37 @@ module.exports = {
 		r = await rects();
 		t.check('после закрытия одной страницы вторая занимает всё окно', Object.keys(r).length === 1 && Object.values(r)[0].w > half + 200, r);
 		t.check('в консоли нет ошибок', b.errors.length === 0, b.errors.slice(0, 5));
+		await b.close();
+
+		// Заморозка давно не открытых вкладок не трогает вторую половину разделённого экрана, хотя её не открывали
+		// (минута для теста — 300 мс, выгрузка включена: так видно и заморозку, и выгрузку)
+		for (const discard of [false, true]) {
+			const f = await t.browser({ env: { ...t.env, PROBLET_TEST_FREEZE_MINUTE_MS: '300' }, settings: { freezeAfter: '1', freezeDiscard: discard } });
+			await f.newTab(base + '/a?other');
+			await f.newTab(base + '/a');
+			await f.newTab(base + '/b');
+			await f.activate();
+			f.x('key', '--clearmodifiers', 'ctrl+alt+v');
+			await t.sleep(900);
+			for (const u of ['/a', '/b']) {
+				const pg = await f.page((x) => x === base + u);
+				await pg.ev(`(window.alive = 1)`);
+				pg.close();
+			}
+			await t.sleep(3500); // вкладки замораживаются через 300 мс без просмотра, проверка идёт каждые 100 мс
+			const tabsInfo = await f.tb.ev(`[...document.querySelectorAll('#tabs .tab')].map((e) => ({ t: e.title, frozen: e.classList.contains('frozen'), active: e.classList.contains('active') }))`);
+			const mode = discard ? ' (с выгрузкой)' : '';
+			// Заморозить можно только /a?other и /a; заморожена должна быть ровно одна — та, что вне разделения
+			t.check('заморожена только вкладка вне разделения' + mode, tabsInfo.filter((x) => x.frozen).length === 1 && !tabsInfo.some((x) => x.active && x.frozen), tabsInfo);
+			const halves = {};
+			for (const u of ['/a', '/b']) {
+				const pg = await f.page((x) => x === base + u);
+				halves[u] = await pg.ev(`({ alive: window.alive, vis: document.visibilityState, w: innerWidth })`);
+				pg.close();
+			}
+			t.check('обе половины — те же живые страницы и на виду' + mode, Object.values(halves).every((h) => h.alive === 1 && h.vis === 'visible' && h.w > 100), halves);
+			t.check('в консоли нет ошибок' + mode, f.errors.length === 0, f.errors.slice(0, 5));
+			await f.close();
+		}
 	},
 };

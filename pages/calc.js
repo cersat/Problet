@@ -74,8 +74,10 @@ function showError(box, e) {
 }
 
 // ---------- Вкладка «Уравнения» ----------
-const FUNC_RE = /\b(?:asin|acos|atan|sin|cos|tan|ctg|sqrt|log2|log|ln|lg|abs|pi)\b/gi;
-const lettersOf = (s) => [...new Set((s.replace(FUNC_RE, ' ').match(/[a-z]/gi) || []).map((c) => c.toLowerCase()))];
+// Буквы-переменные по правилу ядра: его встроенные слова (pi, sin, arcsin, log_2…) на буквы не разбираются. Правило берётся при загрузке ядра
+let letterRule = CalcLetters.fallback;
+const latinLetters = (s) => letterRule(s).filter((c) => /^[a-z]$/i.test(c));
+const lettersOf = (s) => [...new Set(latinLetters(s).map((c) => c.toLowerCase()))];
 
 const eqState = { input: '', off: new Set(), values: {}, radians: false, fractions: false };
 
@@ -236,7 +238,7 @@ function tabFormulas(pane) {
 	const save = el('button', { type: 'button' }, 'Сохранить формулу');
 	const del = el('button', { type: 'button', class: 'danger' }, 'Удалить');
 	const values = {};
-	const letters = (f) => [...new Set((f.replace(FUNC_RE, ' ').match(/[a-z]/gi) || []))];
+	const letters = (f) => [...new Set(latinLetters(f))];
 	let titles = {};
 	const run = async () => {
 		const f = text1.value.trim();
@@ -719,7 +721,9 @@ function open(id, preset) {
 async function loadCore() {
 	try {
 		const r = await fetch('calc-core.js', { cache: 'no-store' });
-		return r.ok;
+		if (!r.ok) return false;
+		letterRule = CalcLetters.fromCore(await r.text()) || CalcLetters.fallback;
+		return true;
 	} catch (e) {
 		return false;
 	}

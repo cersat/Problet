@@ -1,12 +1,16 @@
 // Поток для ядра DarCalc: считает подсказки калькулятора, не подвешивая главный процесс. Ядро — скачанный файл (calcengine.js)
 const { parentPort, workerData } = require('worker_threads');
+const fs = require('fs');
 const { compute } = require('./calc-compute');
+const CalcLetters = require('./pages/calc-letters');
 
 let core = null;
+let letters = CalcLetters.fallback;
 let loadError = '';
 try {
 	if (!parentPort) throw new Error('не поток');
 	core = require(workerData.file);
+	letters = CalcLetters.fromCore(fs.readFileSync(workerData.file, 'utf8')) || CalcLetters.fallback;
 } catch (e) {
 	loadError = String((e && e.message) || e);
 }
@@ -21,5 +25,5 @@ if (parentPort) parentPort.on('message', (m) => {
 		parentPort.postMessage({ id: m.id, ok, error: ok ? '' : loadError || 'ядро не прошло проверку' });
 		return;
 	}
-	parentPort.postMessage({ id: m.id, result: core ? compute(core, m.q) : null });
+	parentPort.postMessage({ id: m.id, result: core ? compute(core, m.q, letters) : null });
 });

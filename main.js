@@ -1904,6 +1904,8 @@ function activateTab(id) {
 			if (pp) pp.view.setVisible(false);
 		}
 		prev.lastActive = Date.now();
+		const pp = splitPartner(prev);
+		if (pp) pp.lastActive = Date.now(); // вторая половина разделённого экрана была на виду до этой минуты
 	}
 	tab.lastActive = Date.now();
 	if (tab.id !== activeId && !tab.incognito) addons.emit('tabActivated', { id: tab.id });
@@ -1912,15 +1914,13 @@ function activateTab(id) {
 	for (const h of tabs.filter((t) => t.hidden && t !== tab)) closeTab(h.id); // страница без вкладки живёт, пока на неё смотрят
 	tab.view.setVisible(true);
 	const partner = splitPartner(tab);
-	if (partner) partner.view.setVisible(true);
+	if (partner) {
+		partner.view.setVisible(true);
+		wakeTab(partner); // вторая половина разделённого экрана на виду, спать ей нельзя
+	}
 	layoutSplit();
 	if (sideView) layout(); // боковая панель расширения видна только на своей вкладке
-	if (tab.pendingUrl) {
-		const url = tab.pendingUrl;
-		tab.pendingUrl = null;
-		tab.frozen = false;
-		if (!restoreFrozen(tab)) tab.view.webContents.loadURL(url).catch(() => {});
-	}
+	wakeTab(tab);
 	applySpaceFreeze();
 	setWindowTitle(tab);
 	if (isNewTab(tab.view.webContents.getURL() || tab.url) && !parental.check(tab.view.webContents.getURL() || tab.url)) focusAddress(); // на заблокированной новой вкладке фокус нужен полю пароля
@@ -1933,6 +1933,22 @@ function activateTab(id) {
 // ---------- Заморозка вкладок ----------
 // Замороженная вкладка либо приостановлена средствами Chromium (память занята, но скрипты не работают),
 // либо, если включена выгрузка, закрывает страницу и загружает её заново при открытии
+
+// Вкладка на экране: замороженная размораживается, выгруженная загружается
+function wakeTab(tab) {
+	if (tab.frozen === 'cdp') thawTab(tab);
+	if (tab.pendingUrl) {
+		const url = tab.pendingUrl;
+		tab.pendingUrl = null;
+		tab.frozen = false;
+		if (!restoreFrozen(tab)) tab.view.webContents.loadURL(url).catch(() => {});
+	}
+}
+
+// Вкладка на экране: активная и, если она в разделённом экране, вторая половина
+function onScreen(tab) {
+	return tab.id === activeId || splitPartner(activeTab()) === tab;
+}
 
 async function thawTab(tab) {
 	if (tab.frozen !== 'cdp') return;
@@ -1950,7 +1966,7 @@ async function thawTab(tab) {
 
 function canFreeze(tab) {
 	const wc = tab.view.webContents;
-	return tab.id !== activeId && !tab.hidden && !tab.frozen && !share.isShared(tab) && !!wc && !wc.isDestroyed() && /^(https?|file):/i.test(wc.getURL()) && !wc.isCurrentlyAudible() && !wc.isLoading() && !wc.debugger.isAttached();
+	return !onScreen(tab) && !tab.hidden && !tab.frozen && !share.isShared(tab) && !!wc && !wc.isDestroyed() && /^(https?|file):/i.test(wc.getURL()) && !wc.isCurrentlyAudible() && !wc.isLoading() && !wc.debugger.isAttached();
 }
 
 async function freezeTab(tab, by) {
@@ -1966,7 +1982,7 @@ async function freezeTab(tab, by) {
 		tab.frozen = 'cdp';
 		tab.frozenBy = by;
 		log('вкладка заморожена', tab.id, by);
-		if (tab.id === activeId) await thawTab(tab); // пока шла команда, вкладку успели открыть
+		if (onScreen(tab)) await thawTab(tab); // пока шла команда, вкладку успели открыть
 	} catch (e) {
 		try {
 			wc.debugger.detach();
@@ -2037,10 +2053,11 @@ function applySpaceFreeze() {
 function freezeIdle() {
 	const min = Number(settings().freezeAfter);
 	if (!min || !win || win.isDestroyed()) return;
-	const limit = Date.now() - min * 60000;
+	const limit = Date.now() - min * FREEZE_MINUTE;
 	for (const t of tabs) if (t.lastActive < limit) freezeTab(t, 'idle');
 }
-setInterval(freezeIdle, 20000);
+const FREEZE_MINUTE = Number(process.env.PROBLET_TEST_FREEZE_MINUTE_MS) || 60000; // тесты укорачивают минуту, чтобы не ждать заморозку
+setInterval(freezeIdle, Math.min(20000, FREEZE_MINUTE / 3));
 
 function pinnedCount() {
 	return tabs.filter((t) => t.pinned).length;

@@ -1,7 +1,6 @@
 // Что считать в подсказке адресной строки: отбор запросов, похожих на математику, и вызов ядра DarCalc.
 // Ядро скачивается из релиза «Ядро» (calcengine.js) и сюда приходит готовым объектом, поэтому здесь его нет.
 
-const FUNC_RE = /\b(?:asin|acos|atan|sin|cos|tan|ctg|sqrt|log2|log|ln|lg|abs|pi)\b/gi;
 const WORD_OK = /^(?:asin|acos|atan|sin|cos|tan|ctg|sqrt|log2|log|ln|lg|abs|pi|[a-z])$/i;
 const ALLOWED = /^[0-9a-z+\-*/:^=<>≤≥≠().,;|!%√π²³×÷−–\s#]+$/i;
 const MAX_LEN = 120;
@@ -21,17 +20,17 @@ function looksLikeMath(q) {
 
 const normalize = (t) => String(t).replace(/\s+/g, '').replace(/[−–]/g, '-').replace(/[×]/g, '*').replace(/[÷]/g, '/').toLowerCase();
 
-// Все буквы запроса считаются неизвестными: подсказка отвечает «чему равны эти буквы»
-function unknownsOf(q) {
-	const left = String(q).replace(FUNC_RE, ' ');
-	return [...new Set((left.match(/[a-z]/gi) || []).map((c) => c.toLowerCase()))];
+// Все буквы запроса считаются неизвестными: подсказка отвечает «чему равны эти буквы».
+// letters — правило ядра (pages/calc-letters.js): его встроенные слова вроде pi и sin на буквы не разбираются
+function unknownsOf(q, letters) {
+	return [...new Set(letters(String(q)).filter((c) => /^[a-z]$/i.test(c)).map((c) => c.toLowerCase()))];
 }
 
 // Строка ответа для подсказки или null, если сказать нечего
-function compute(core, q) {
+function compute(core, q, letters) {
 	if (!looksLikeMath(q)) return null;
 	const text = String(q).trim();
-	const vars = unknownsOf(text);
+	const vars = unknownsOf(text, letters);
 	const relation = /[=<>≤≥≠]/.test(text);
 	let res;
 	try {

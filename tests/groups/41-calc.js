@@ -4,6 +4,7 @@ const http = require('http');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const compute = require('../../calc-compute');
+const CalcLetters = require('../../pages/calc-letters');
 
 module.exports = {
 	title: 'Калькулятор: ядро из релиза, подсказка, страница problet://calc',
@@ -19,7 +20,12 @@ module.exports = {
 		const DarCalc = require(core);
 
 		// Отбор запросов и ответы подсказки
-		const c = (q) => compute.compute(DarCalc, q);
+		const letters = CalcLetters.fromCore(fs.readFileSync(core, 'utf8'));
+		t.check('правило букв берётся из ядра (FN_WORD_SRC и LETTER_RX нашлись)', typeof letters === 'function');
+		const rule = letters || CalcLetters.fallback;
+		const same = (q, want) => JSON.stringify(compute.unknownsOf(q, rule)) === JSON.stringify(want);
+		t.check('pi и функции ядра не разбираются на буквы-переменные', same('pi', []) && same('2pi', []) && same('2pi*x=1', ['x']) && same('xpi=3', ['x']) && same('sin2x', ['x']) && same('arcsin(x)=1', ['x']) && same('tg(x)+log_2(y)=1', ['x', 'y']) && same('a+b=pi', ['a', 'b']), ['pi', '2pi', '2pi*x=1', 'xpi=3', 'sin2x', 'arcsin(x)=1', 'tg(x)+log_2(y)=1', 'a+b=pi'].map((q) => q + ' -> ' + compute.unknownsOf(q, rule).join(',')));
+		const c = (q) => compute.compute(DarCalc, q, rule);
 		t.check('подсказка: 2+2*2 = 6, скобки и степень', c('2+2*2') === '6' && c('(1+2)^2') === '9', [c('2+2*2'), c('(1+2)^2')]);
 		t.check('подсказка: все буквы неизвестные (2x+3=11, неравенство, система)', c('2x+3=11') === 'x = 4' && c('x^2-4>0') === 'x < -2 или x > 2' && /x = 3/.test(c('x+y=5; x-y=1') || '') && /y = 2/.test(c('x+y=5; x-y=1') || ''), [c('2x+3=11'), c('x^2-4>0'), c('x+y=5; x-y=1')]);
 		t.check('подсказка не трогает слова, адреса, даты, телефоны и голые числа', ['кот', 'example.com', '42', 'a+b', '2024-12-09', '+7 999 123-45-67', 'cat+1', '-5'].every((q) => c(q) === null));
@@ -50,6 +56,12 @@ module.exports = {
 		await b.fe(`[...d.querySelectorAll('.varrow')].find((r) => r.querySelector('.vname').textContent === 'b').querySelector('input[type=checkbox]').click()`);
 		await b.fe(`(() => { const i = [...d.querySelectorAll('.varrow')].find((r) => r.querySelector('.vname').textContent === 'b').querySelector('input[type=text]'); i.value = '3'; i.dispatchEvent(new w.Event('input', { bubbles: true })); })()`);
 		t.check('со значением буквы в ответе число после подстановки (2x+b=11, b = 3 даёт x = 4)', await t.waitFor(() => b.fe(`d.querySelector('.answer') && d.querySelector('.answer').textContent === 'x = 4'`), 8000), await b.fe(`d.querySelector('.answer') && d.querySelector('.answer').textContent`));
+		await b.go('problet://calc/?q=' + encodeURIComponent('2pi'), 2500);
+		await t.waitFor(() => b.fe(`!!d.querySelector('.answer')`), 8000);
+		t.check('pi на странице не превращается в буквы p и i', await b.fe(`d.querySelectorAll('.varrow').length === 0`), await b.fe(`[...d.querySelectorAll('.varrow .vname')].map((x) => x.textContent)`));
+		await b.go('problet://calc/?q=' + encodeURIComponent('2pi*x=1'), 2500);
+		await t.waitFor(() => b.fe(`d.querySelectorAll('.varrow').length > 0`), 8000);
+		t.check('в 2pi*x=1 одна буква x, ответ находится', await b.fe(`[...d.querySelectorAll('.varrow .vname')].map((x) => x.textContent).join() === 'x'`) && await t.waitFor(() => b.fe(`d.querySelector('.answer') && /^x = 0[.,]159/.test(d.querySelector('.answer').textContent)`), 8000), [await b.fe(`[...d.querySelectorAll('.varrow .vname')].map((x) => x.textContent)`), await b.fe(`d.querySelector('.answer') && d.querySelector('.answer').textContent`)]);
 		const tab = async (name) => b.fe(`[...d.querySelectorAll('#tabs button')].find((x) => x.textContent === '${name}').click()`);
 		const waitText = (re) => t.waitFor(() => b.fe(`new w.RegExp(${JSON.stringify(re)}).test(d.getElementById('view').innerText)`), 6000);
 		await tab('НОД / НОК');
@@ -59,6 +71,8 @@ module.exports = {
 		await tab('Формулы');
 		await b.fe(`(() => { const i = d.querySelector('input[type=text]:not([placeholder])'); })()`);
 		t.check('формулы: список готовых', await t.waitFor(() => b.fe(`d.querySelectorAll('select option').length > 5`), 6000));
+		await b.fe(`(() => { const i = d.querySelector('input[placeholder="S = pi*r^2"]'); i.value = 'L = 2pir'; i.dispatchEvent(new w.Event('input', { bubbles: true })); })()`);
+		t.check('формулы: в L = 2pir поля только для L и r', await t.waitFor(() => b.fe(`[...d.querySelectorAll('.pane label.f')].map((x) => x.firstChild.textContent).filter((x) => x.length === 1).join() === 'L,r'`), 4000), await b.fe(`[...d.querySelectorAll('.pane label.f')].map((x) => x.firstChild.textContent)`));
 		await tab('Величины');
 		t.check('величины: 1 м в см', await t.waitFor(() => b.fe(`d.querySelector('.answer') && d.querySelector('.answer').textContent.length > 0`), 6000));
 		await tab('Множества');
