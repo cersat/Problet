@@ -166,8 +166,9 @@ async function start() {
 	exited = false;
 	const g = grid();
 	try {
-		const r = await problet.termStart({ cols: g.cols, rows: g.rows, cwd: params.get('p') || '' });
+		const r = await problet.termStart({ cols: g.cols, rows: g.rows, cwd: params.get('p') || '', run: params.get('run') || '' });
 		sid = r.id;
+		if (r.missing) term.write('\x1b[33m' + tr('Папки {} нет, терминал открыт в домашней папке').replace('{}', r.missing) + (r.skipped ? ' ' + tr('Команда не запущена.') : '') + '\x1b[0m\r\n');
 		$('name').textContent = r.shell + ' — ' + r.cwd;
 		$('name').title = r.cwd;
 		setTitle('');

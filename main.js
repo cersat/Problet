@@ -37,6 +37,7 @@ const gopher = require('./gopher');
 const torMod = require('./tor');
 const shareMod = require('./share');
 const newsMod = require('./news');
+const cli = require('./cli');
 const { tr } = i18nMain;
 
 // Память: молодое поколение кучи V8 в каждом процессе ограничено 2 МБ (по умолчанию растёт до 16). Страницы с большим числом
@@ -173,6 +174,9 @@ const MAX_SUGGESTIONS = 7;
 // ---------- Общее состояние для модулей ----------
 // Модули (bmicons.js и другие) получают этот объект и читают через него то, что живёт в main.js. Чтение ленивое: значение берётся в момент обращения
 const m = {
+	get takeTermCommand() {
+		return takeTermCommand;
+	},
 	get log() {
 		return log;
 	},
@@ -2166,6 +2170,7 @@ function switchTab(delta) {
 function openInternal(name) {
 	if (!INTERNAL_PAGES.has(name)) return;
 	const url = 'problet://' + name;
+	if (name === 'terminal') return createTab(url + '/'); // кнопка терминала: каждый раз новый терминал, у каждого своя оболочка
 	if (name !== 'settings' || settings().settingsAsTab) {
 		const existing = tabs.find((t) => (settings().spacesMerged || t.space === currentSpace) && (t.pendingUrl || t.url).startsWith(url) && !(name === 'notepad' && /[?&]f=/.test(t.pendingUrl || t.url))); // блокнот с открытым файлом не считается: нужна страница своего листа
 		if (existing) activateTab(existing.id);
@@ -2206,7 +2211,8 @@ let startingUp = false;
 function openStartupTabs() {
 	fs.rmSync(path.join(app.getPath('userData'), 'frozen'), { recursive: true, force: true }); // файлы выгруженных вкладок живут только до перезапуска
 	const s = settings();
-	const arg = process.argv.slice(app.isPackaged ? 1 : 2).find((a) => !a.startsWith('-'));
+	const launch = cli.parse(process.argv.slice(app.isPackaged ? 1 : 2));
+	const arg = launch.rest.find((a) => !a.startsWith('-'));
 	const saved = store.getSession();
 	let list = [];
 	let active = 0;
@@ -2232,6 +2238,11 @@ function openStartupTabs() {
 			list.push({ url: externalFileUrl(r.url) });
 			active = list.length - 1;
 		}
+	}
+	// problet --terminal-folder <папка> / --terminal <команда> при первом запуске: терминал открытой вкладкой
+	if (launch.terminal && !headless.enabled) {
+		list.push({ url: terminalUrl(launch, process.cwd()) });
+		active = list.length - 1;
 	}
 	// Первый запуск на чистом профиле: страница с выбором языка и главных настроек
 	if (!s.welcomeDone && !headless.enabled) {
@@ -3608,6 +3619,41 @@ function revealMain(withTab = true) {
 	if (!win.isVisible() && !headless.enabled) showWindow();
 	if (win.isMinimized()) win.restore();
 	if (withTab && !tabs.length) createTab();
+}
+
+// problet --focus: окно браузера на передний план. Свёрнутое разворачивается, спрятанное показывается.
+// На Linux оконный менеджер может не отдать фокус чужому запросу: на миг окно встаёт поверх всех, так X11 поднимает его надёжнее
+function focusMain() {
+	if (!win || win.isDestroyed() || headless.enabled) return;
+	revealMain(!tabs.length);
+	if (process.platform === 'linux') {
+		win.setAlwaysOnTop(true);
+		win.show();
+		win.focus();
+		win.setAlwaysOnTop(false);
+	}
+	win.moveTop();
+	win.focus();
+	if (process.platform === 'darwin') app.focus({ steal: true });
+}
+
+// Адрес терминала для ключей --terminal-folder и --terminal. Команда не пишется в адрес (его видят история и сессия):
+// она лежит в памяти под одноразовым номером, и терминал забирает её при запуске оболочки
+const termCommands = new Map();
+function terminalUrl(req, cwd) {
+	let url = 'problet://terminal/?p=' + encodeURIComponent(cli.folderOf(req, cwd, os.homedir()));
+	if (req.command) {
+		const token = crypto.randomBytes(16).toString('hex');
+		termCommands.set(token, req.command);
+		if (termCommands.size > 50) termCommands.delete(termCommands.keys().next().value);
+		url += '&run=' + token;
+	}
+	return url;
+}
+function takeTermCommand(token) {
+	const cmd = typeof token === 'string' ? termCommands.get(token) : undefined;
+	termCommands.delete(token);
+	return cmd || '';
 }
 
 function openInBrowser(url) {
@@ -6363,11 +6409,12 @@ function createWindow() {
 		openStartupTabs();
 		if (startApp) openWebApp(startApp);
 		for (const [arg, cwd] of incomingEarly.splice(0)) openIncoming(arg, cwd);
+		for (const [c, cwd] of cliEarly.splice(0)) createTab(terminalUrl(c, cwd));
 	});
 }
 
 // Второй запуск (например, «открыть ссылку в Problet» из системы) открывает адрес в новой вкладке уже запущенного окна
-const gotLock = headless.enabled || app.requestSingleInstanceLock(); // без окна можно запускать сколько угодно копий
+const gotLock = headless.enabled || (global.probletLock !== undefined ? global.probletLock : app.requestSingleInstanceLock()); // без окна можно запускать сколько угодно копий; обычно замок уже взял boot.js
 // Ссылка из системы (второй запуск или ярлык): показываем окно и открываем адрес в новой вкладке
 let startApp = null; // Problet запущен ярлыком веб-приложения (--problet-app=<id>)
 let incomingEarly = []; // ссылки, пришедшие до появления окна (macOS присылает их событием ещё при запуске)
@@ -6389,10 +6436,32 @@ function openIncoming(arg, cwd) {
 	else if (arg) r = resolveInput(arg, true);
 	if (r) createTab(externalFileUrl(r.url));
 }
-app.on('second-instance', (_e, argv, cwd) => {
-	const appId = webapps.appArg(argv);
-	if (appId) openIncoming('--problet-app=' + appId, cwd);
-	else openIncoming(argv.slice(app.isPackaged ? 1 : 2).find((x) => !x.startsWith('-')), cwd);
+// Ключи второго запуска: --terminal-folder и --terminal открывают терминал, --focus только поднимает окно
+let cliEarly = [];
+function openLaunch(args, cwd) {
+	const c = cli.parse(args);
+	const appId = webapps.appArg(c.rest);
+	if (appId) return openIncoming('--problet-app=' + appId, cwd);
+	const url = c.rest.find((x) => !x.startsWith('-'));
+	if (!c.terminal) {
+		openIncoming(url, cwd);
+		if (c.focus && started) focusMain();
+		return;
+	}
+	if (win && win.isDestroyed()) return;
+	if (!started) {
+		cliEarly.push([c, cwd]);
+		return;
+	}
+	if (url) openIncoming(url, cwd);
+	revealMain(false);
+	createTab(terminalUrl(c, cwd));
+	focusMain();
+}
+app.on('second-instance', (_e, argv, cwd, data) => {
+	// boot.js второго запуска передаёт свои аргументы и папку как есть; argv события — запасной путь (ключи в нём переставлены)
+	if (data && Array.isArray(data.argv)) return openLaunch(data.argv.slice(app.isPackaged ? 1 : 2), typeof data.cwd === 'string' ? data.cwd : cwd);
+	openLaunch(argv.slice(app.isPackaged ? 1 : 2), cwd);
 });
 // macOS передаёт ссылки и файлы не аргументами, а событиями
 app.on('open-url', (e, url) => {
@@ -6409,17 +6478,18 @@ app.whenReady().then(() => {
 		app.quit();
 		return;
 	}
-	if (process.platform === 'linux' && process.env.APPIMAGE && !headless.enabled) { // без окна профиль временный: ярлык и приём ссылок остаются у обычного Problet
+	if (process.platform === 'linux' && (process.env.APPIMAGE || app.isPackaged) && !headless.enabled) { // без окна профиль временный: ярлык и приём ссылок остаются у обычного Problet
 		try {
 			const desktop = require('./desktop');
 			// Ярлык, записанный старой версией, запускал AppImage напрямую (и без FUSE не работал): переписываем его на скрипт, который передаёт ссылку запущенному браузеру
-			if (fs.existsSync(path.join(os.homedir(), '.local', 'share', 'applications', 'problet.desktop'))) desktop.writeLauncher(process.env.APPIMAGE, path.join(__dirname, 'icon.png'), os.homedir(), app.getPath('userData'));
-			desktop.startInbox(app.getPath('userData'), openIncoming);
+			if (process.env.APPIMAGE && fs.existsSync(path.join(os.homedir(), '.local', 'share', 'applications', 'problet.desktop'))) desktop.writeLauncher(process.env.APPIMAGE, path.join(__dirname, 'icon.png'), os.homedir(), app.getPath('userData'));
+			// Папка inbox: ссылки от ярлыка AppImage и ключи --focus, --terminal-folder, --terminal от команды problet (она не запускает вторую копию браузера)
+			desktop.startInbox(app.getPath('userData'), openIncoming, (args, cwd) => openLaunch(args, cwd));
 		} catch (e) { log('не удалось подготовить приём ссылок из системы', e); }
 	}
 	if (app.isPackaged && !headless.enabled && (process.platform === 'linux' || process.platform === 'win32')) { // команда problet в терминале
 		try {
-			require('./desktop').installCommand(process.env.APPIMAGE || process.execPath, os.homedir());
+			require('./desktop').installCommand(process.env.APPIMAGE || process.execPath, os.homedir(), process.platform, process.env, app.getPath('userData'));
 		} catch (e) { log('не удалось записать команду problet', e); }
 	}
 	// macOS: стандартное меню Electron перезагружало бы саму панель браузера по Cmd+R и закрывало окно по Cmd+W, когда фокус в поиске или окошке.

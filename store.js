@@ -50,7 +50,7 @@ const EXT_BTN = /^x:([a-p]{32}|@[a-z0-9][a-z0-9-]{0,39})$/; // расширен�
 const BTN_SINGLE = ['spaces', 'winctl', 'update'];
 // Остальные можно ставить по несколько раз: первая зовётся по имени типа, копии — тип~номер (clock~2)
 // flex — переменный промежуток (занимает свободное место), gap — промежуток в одну кнопку, text — надпись, icon — значок без действия
-const BTN_MULTI = ['newtab', 'back', 'forward', 'reload', 'translate', 'darkpage', 'clock', 'date', 'chars', 'bookmarks', 'passwords', 'notepad', 'calc', 'qr', 'share', 'webpanels', 'history', 'downloads', 'settings', 'flex', 'gap', 'text', 'icon', 'winclose'];
+const BTN_MULTI = ['newtab', 'back', 'forward', 'reload', 'translate', 'darkpage', 'clock', 'date', 'chars', 'bookmarks', 'passwords', 'notepad', 'calc', 'terminal', 'qr', 'share', 'webpanels', 'history', 'downloads', 'settings', 'flex', 'gap', 'text', 'icon', 'winclose'];
 // Копий до 99; кнопку «Закрыть окно» можно ставить сколько угодно раз: у неё номер копии любой и она не считается в предел панели
 const BTN_UNLIMITED = ['winclose'];
 const BTN_COPY = /^([a-z]+)~([2-9]|[1-9]\d+)$/;

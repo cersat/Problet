@@ -227,7 +227,7 @@ let defaultKeywords = [];
 // ---------- Панели и кнопки ----------
 
 const PANEL_NAMES = { tabs: 'Панель вкладок', toolbar: 'Панель инструментов', bmbar: 'Панель закладок', extra: 'Четвёртая панель', side: 'Боковая панель', page: 'Окно вкладки' };
-const BTN_NAMES = { flex: 'Переменный промежуток', gap: 'Промежуток', text: 'Текст', icon: 'Значок', clock: 'Часы', date: 'Дата', spaces: 'Пространства', newtab: 'Новая вкладка', winctl: 'Кнопки окна (свернуть, развернуть, закрыть)', winclose: 'Закрыть окно', back: 'Назад', forward: 'Вперёд', reload: 'Обновить страницу', update: 'Значок обновления', darkpage: 'Тёмная тема страницы', translate: 'Перевод страницы', chars: 'Таблица символов', bookmarks: 'Закладки', passwords: 'Пароли', notepad: 'Блокнот', calc: 'Калькулятор', qr: 'QR-код страницы', share: 'Problet Share', webpanels: 'Веб-панели', history: 'История поиска', downloads: 'Загрузки', settings: 'Настройки' };
+const BTN_NAMES = { flex: 'Переменный промежуток', gap: 'Промежуток', text: 'Текст', icon: 'Значок', clock: 'Часы', date: 'Дата', spaces: 'Пространства', newtab: 'Новая вкладка', winctl: 'Кнопки окна (свернуть, развернуть, закрыть)', winclose: 'Закрыть окно', back: 'Назад', forward: 'Вперёд', reload: 'Обновить страницу', update: 'Значок обновления', darkpage: 'Тёмная тема страницы', translate: 'Перевод страницы', chars: 'Таблица символов', bookmarks: 'Закладки', passwords: 'Пароли', notepad: 'Блокнот', calc: 'Калькулятор', terminal: 'Терминал', qr: 'QR-код страницы', share: 'Problet Share', webpanels: 'Веб-панели', history: 'История поиска', downloads: 'Загрузки', settings: 'Настройки' };
 // Что делает кнопка: показывается в меню добавления. single — на окно одна
 const BTN_INFO = {
 	back: 'Возвращает на предыдущую страницу вкладки',
@@ -247,6 +247,7 @@ const BTN_INFO = {
 	passwords: 'Открывает менеджер паролей',
 	notepad: 'Открывает блокнот',
 	calc: 'Открывает калькулятор',
+	terminal: 'Открывает новый терминал',
 	qr: 'Показывает QR-код адреса открытой страницы, чтобы открыть её на телефоне',
 	share: 'Показывает открытую вкладку другим людям: приглашённым и/или по ссылке. Здесь же приглашения тебе',
 	webpanels: 'Список веб-панелей: сайт в узкой панели рядом со страницей. Отсюда же добавляется текущая страница',
@@ -259,7 +260,7 @@ const BTN_INFO = {
 	icon: 'Значок svg без действия при нажатии. Рисуется в редакторе или берётся из файла',
 };
 const BTN_SINGLE = ['spaces', 'winctl', 'update'];
-const BTN_MULTI = ['back', 'forward', 'reload', 'newtab', 'translate', 'darkpage', 'clock', 'date', 'chars', 'bookmarks', 'passwords', 'notepad', 'calc', 'qr', 'share', 'webpanels', 'history', 'downloads', 'settings', 'flex', 'gap', 'text', 'icon', 'winclose'];
+const BTN_MULTI = ['back', 'forward', 'reload', 'newtab', 'translate', 'darkpage', 'clock', 'date', 'chars', 'bookmarks', 'passwords', 'notepad', 'calc', 'terminal', 'qr', 'share', 'webpanels', 'history', 'downloads', 'settings', 'flex', 'gap', 'text', 'icon', 'winclose'];
 const BTN_UNLIMITED = ['winclose']; // без предела копий
 const BTN_OWN_OPTIONS = ['clock', 'date', 'text', 'icon']; // у этих настройки у каждой копии свои, у остальных общие
 const btnType = (id) => id.split('~')[0];
@@ -707,7 +708,7 @@ function previewOf(type) {
 	const time = () => new Date().toLocaleTimeString(probletLocale(), { hour: '2-digit', minute: '2-digit' });
 	const set = (html) => { box.innerHTML = html; };
 	const text = (t) => { box.textContent = t; box.classList.add('txt'); };
-	const names = { newtab: 'plus', reload: 'reload', translate: 'translate', darkpage: 'darkpage', chars: 'chars', bookmarks: 'bookmarks', passwords: 'passwords', notepad: 'notepad', calc: 'calc', qr: 'qr', share: 'share', webpanels: 'webpanel', history: 'history', downloads: 'downloads', settings: 'settings', update: 'update' };
+	const names = { newtab: 'plus', reload: 'reload', translate: 'translate', darkpage: 'darkpage', chars: 'chars', bookmarks: 'bookmarks', passwords: 'passwords', notepad: 'notepad', calc: 'calc', terminal: 'terminal', qr: 'qr', share: 'share', webpanels: 'webpanel', history: 'history', downloads: 'downloads', settings: 'settings', update: 'update' };
 	if (names[type]) set(PROBLET_ICONS.icon(names[type], { size: 20 }));
 	else if (type === 'back') set(arrow('back'));
 	else if (type === 'forward') set(arrow('forward'));

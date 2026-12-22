@@ -20,12 +20,34 @@ if (process.argv.includes('--detach')) {
 	process.argv = process.argv.filter((a) => a !== '--detach');
 }
 
-const errorwin = require('./errorwin');
+// Второй запуск: если Problet уже открыт, аргументы уходят ему, а этот процесс сразу выходит, не загружая браузер
+// (problet --focus и остальные ключи срабатывают сразу). Аргументы и папка передаются как есть: в argv события second-instance
+// Chromium переставляет ключи, и значения ключей отрываются от них. Без окна (--headless) копий может быть сколько угодно
+let second = false;
+if (!process.argv.includes('--headless')) {
+	const { app } = require('electron');
+	if (app.isPackaged) {
+		const portableData = require('./portable').dataDir(process.execPath, process.argv);
+		if (portableData) {
+			require('fs').mkdirSync(portableData, { recursive: true });
+			app.setPath('userData', portableData); // замок одного экземпляра привязан к папке профиля
+		}
+	}
+	global.probletLock = app.requestSingleInstanceLock({ argv: process.argv, cwd: process.cwd() });
+	if (!global.probletLock) {
+		second = true;
+		app.exit(0);
+	}
+}
 
-process.on('uncaughtException', (err) => errorwin.show('Ошибка в главном процессе', errorwin.textOf(err)));
+if (!second) {
+	const errorwin = require('./errorwin');
 
-try {
-	require('./main');
-} catch (err) {
-	errorwin.show('Problet не смог запуститься', errorwin.textOf(err), true);
+	process.on('uncaughtException', (err) => errorwin.show('Ошибка в главном процессе', errorwin.textOf(err)));
+
+	try {
+		require('./main');
+	} catch (err) {
+		errorwin.show('Problet не смог запуститься', errorwin.textOf(err), true);
+	}
 }

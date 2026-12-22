@@ -93,7 +93,7 @@ function registerPmd(home) {
 }
 
 // Работающий Problet: записывает свой номер процесса и забирает адреса, которые кладёт в папку ярлык
-function startInbox(userData, onUrl) {
+function startInbox(userData, onUrl, onCli) {
 	const { pidFile, inbox } = inboxPaths(userData);
 	fs.mkdirSync(inbox, { recursive: true });
 	for (const f of fs.readdirSync(inbox)) fs.rmSync(path.join(inbox, f), { force: true });
@@ -105,6 +105,12 @@ function startInbox(userData, onUrl) {
 			const p = path.join(inbox, f);
 			let text;
 			try { text = fs.readFileSync(p, 'utf8'); fs.rmSync(p, { force: true }); } catch (e) { continue; }
+			// Ключи от команды problet: --problet-cli, папка, где её запустили, и аргументы, разделённые нулевыми байтами
+			if (text.startsWith('--problet-cli\0')) {
+				const parts = text.split('\0').slice(1, -1);
+				if (onCli && parts.length) onCli(parts.slice(1), parts[0]);
+				continue;
+			}
 			onUrl(text.trim());
 		}
 	};
@@ -115,16 +121,37 @@ function startInbox(userData, onUrl) {
 	drain();
 }
 
+// Ключи --focus, --terminal-folder и --terminal скрипт отдаёт уже открытому браузеру сам, через папку inbox (её разбирает startInbox):
+// так они срабатывают сразу, без запуска второй копии программы (а AppImage без FUSE распаковывался бы каждый раз заново)
+function fastPath(userData) {
+	const { pidFile, inbox } = inboxPaths(userData);
+	return [
+		'case " $* " in *" --user-data-dir"*|*" --headless "*) ;; *)',
+		'	for a in "$@"; do',
+		'		case "$a" in --focus|--terminal|--terminal=*|--terminal-folder|--terminal-folder=*)',
+		'			pid=$(cat ' + sq(pidFile) + ' 2>/dev/null)',
+		'			if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && tr \'\\0\' \' \' < "/proc/$pid/cmdline" 2>/dev/null | grep -qi problet; then',
+		'				f=' + sq(inbox) + '/$(date +%s%N)-$$',
+		'				{ printf \'%s\\0\' --problet-cli "$PWD"; printf \'%s\\0\' "$@"; } > "$f.tmp" && mv "$f.tmp" "$f" && exit 0',
+		'			fi',
+		'			break;;',
+		'		esac',
+		'	done;;',
+		'esac',
+	].join('\n');
+}
+
 // Команда problet в терминале: запускает этот же Problet и передаёт ей все аргументы без изменений, как прямой вызов программы,
 // и ждёт, пока браузер закроется. problet --detach — запустить в фоне и сразу вернуться, ничего не печатая (это делает boot.js).
 // Linux: скрипт ~/.local/bin/problet; Windows: problet.cmd в папке, которая добавляется в PATH пользователя
-function installCommand(exePath, home, platform = process.platform, env = process.env) {
+function installCommand(exePath, home, platform = process.platform, env = process.env, userData = '') {
 	if (platform === 'linux') {
 		const dir = path.join(home, '.local', 'bin');
 		const file = path.join(dir, 'problet');
 		const text = [
 			'#!/bin/sh',
 			'# Создан Problet: запускает браузер со всеми переданными аргументами',
+			...(userData ? [fastPath(userData)] : []),
 			(hasFuse() || !env.APPIMAGE ? '' : 'APPIMAGE_EXTRACT_AND_RUN=1 ; export APPIMAGE_EXTRACT_AND_RUN\n') + 'exec ' + sq(exePath) + ' "$@"',
 			'',
 		].join('\n');

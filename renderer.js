@@ -57,7 +57,7 @@ const appletRect = (el) => {
 	return { x: r.left, y: r.top, width: r.width, height: r.height, addr: addrAtDown };
 };
 // Что делает каждая кнопка. Копии кнопки (reload~2) делают то же самое, что и первая
-const OPEN_PAGE = ['bookmarks', 'passwords', 'notepad', 'calc', 'history', 'downloads', 'settings'];
+const OPEN_PAGE = ['bookmarks', 'passwords', 'notepad', 'calc', 'terminal', 'history', 'downloads', 'settings'];
 const ACT = {
 	back: () => problet.back(),
 	forward: () => problet.forward(),
@@ -617,7 +617,7 @@ function syncExt(list) {
 // (id вида reload~2). Копия повторяет первую кнопку: нажатие то же, вид и состояние зеркалятся
 const btnType = (id) => id.split('~')[0];
 const BTN_MADE = ['flex', 'gap', 'text', 'icon', 'winclose'];
-const BTN_CLONE = ['newtab', 'back', 'forward', 'reload', 'translate', 'darkpage', 'chars', 'bookmarks', 'passwords', 'notepad', 'calc', 'qr', 'share', 'webpanels', 'history', 'downloads', 'settings'];
+const BTN_CLONE = ['newtab', 'back', 'forward', 'reload', 'translate', 'darkpage', 'chars', 'bookmarks', 'passwords', 'notepad', 'calc', 'terminal', 'qr', 'share', 'webpanels', 'history', 'downloads', 'settings'];
 const BTN_STATIC = ['spaces', 'winctl', 'update', 'clock', 'date', ...BTN_CLONE];
 const instEls = new Map();
 const mirrors = new Map();

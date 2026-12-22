@@ -57,12 +57,16 @@ module.exports = function (m) {
 		const o = opts && typeof opts === 'object' ? opts : {};
 		const cols = Math.min(500, Math.max(10, Math.round(Number(o.cols)) || 80));
 		const rows = Math.min(200, Math.max(2, Math.round(Number(o.rows)) || 24));
-		let cwd = typeof o.cwd === 'string' && path.isAbsolute(o.cwd) ? o.cwd : os.homedir();
+		const asked = typeof o.cwd === 'string' && path.isAbsolute(o.cwd) ? o.cwd : '';
+		let cwd = asked || os.homedir();
 		try {
 			if (!fs.statSync(cwd).isDirectory()) cwd = os.homedir();
 		} catch (err) {
 			cwd = os.homedir();
 		}
+		const missing = asked && cwd !== asked ? asked : ''; // такой папки нет: терминал открыт в домашней
+		// Команда от problet --terminal: забирается один раз по номеру из адреса. Если папки нет, команда не запускается — не в той папке она может навредить
+		const command = typeof o.run === 'string' && o.run ? m.takeTermCommand(o.run) : '';
 		const sender = m.senderTab(e) ? m.senderTab(e).view.webContents : e.sender;
 		const shell = shellOf();
 		const env = { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor' };
@@ -76,12 +80,32 @@ module.exports = function (m) {
 		const s = { proc, sender };
 		sessions.set(id, s);
 		proc.onData((text) => emit(s, 'term:data', id, text));
+		if (command && !missing) {
+			// Команда печатается в оболочку, когда та выведет приглашение и затихнет: иначе набранное раньше времени показывается дважды
+			let quiet = null;
+			let sent = false;
+			const fire = () => {
+				if (sent) return;
+				sent = true;
+				clearTimeout(quiet);
+				clearTimeout(limit);
+				sub.dispose();
+				try {
+					proc.write(command + '\r');
+				} catch (err) { /* оболочка закрылась */ }
+			};
+			const limit = setTimeout(fire, 3000);
+			const sub = proc.onData(() => {
+				clearTimeout(quiet);
+				quiet = setTimeout(fire, 150);
+			});
+		}
 		proc.onExit(({ exitCode }) => {
 			if (!sessions.has(id)) return; // закрыли сами
 			sessions.delete(id);
 			emit(s, 'term:exit', id, exitCode == null ? -1 : exitCode);
 		});
-		return { id, shell: path.basename(shell), cwd };
+		return { id, shell: path.basename(shell), cwd, missing, skipped: !!(command && missing) };
 	});
 
 	handle('term:write', (_e, id, text) => {
