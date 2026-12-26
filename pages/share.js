@@ -46,7 +46,8 @@ function render(s) {
 		return li;
 	}) : [Object.assign(document.createElement('li'), { className: 'note', textContent: 'Пока никого' })]));
 	const inv = s.logged ? s.invites : [];
-	$('invbox').hidden = !inv.length;
+	const dirs = s.logged ? s.folderInvites : [];
+	$('invbox').hidden = !inv.length && !dirs.length;
 	$('invites').replaceChildren(...inv.map((x) => {
 		const li = document.createElement('li');
 		const what = document.createElement('span');
@@ -56,6 +57,16 @@ function render(s) {
 		const btn = document.createElement('button');
 		btn.textContent = 'Смотреть';
 		btn.addEventListener('click', () => problet.shareOpenInvite(x.id));
+		li.append(what, btn);
+		return li;
+	}), ...dirs.map((x) => {
+		const li = document.createElement('li');
+		const what = document.createElement('span');
+		what.className = 'what';
+		what.textContent = x.host + ': папка ' + x.title;
+		const btn = document.createElement('button');
+		btn.textContent = 'Открыть';
+		btn.addEventListener('click', () => problet.foldersOpenInvite(x.id).catch((err) => showError(clean(err))));
 		li.append(what, btn);
 		return li;
 	}));
@@ -94,13 +105,18 @@ $('copy').addEventListener('click', async () => {
 	}
 });
 
+$('folders').addEventListener('click', () => {
+	problet.openInNewTab('sharedfolders');
+	problet.panelClose();
+});
+
 $('login').addEventListener('click', () => {
 	problet.openInNewTab('settings');
 	problet.panelClose();
 });
 
 problet.onChange((kinds) => {
-	if (kinds.includes('share')) load();
+	if (kinds.includes('share') || kinds.includes('folders')) load();
 });
 
 addEventListener('keydown', (e) => {

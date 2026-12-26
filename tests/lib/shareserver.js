@@ -1,8 +1,9 @@
-// Сервер Problet для тестов Share и новостей: тот же договор, что у настоящего (/api/share/…, /news), только в памяти.
+// Сервер Problet для тестов Share, общих папок и новостей: тот же договор, что у настоящего (/api/share/…, /api/folder/…, /news), только в памяти.
 // Аккаунты — из tests/lib/syncserver.js: все остальные адреса передаются ему как есть
 const http = require('http');
 const crypto = require('crypto');
 const sync = require('./syncserver');
+const folderSrv = require('./folderserver');
 
 const COLORS = ['#e5484d', '#30a46c', '#0090ff', '#f76b15', '#8e4ec6', '#12a594'];
 const lc = (s) => String(s || '').toLowerCase();
@@ -27,6 +28,9 @@ async function start() {
 	const notify = (nicks) => {
 		for (const n of nicks) for (const res of inboxes.get(n) || []) emit(res, 'invites', { invites: invitesFor(n) });
 	};
+	const folders = folderSrv.create({ acc, emit, open, notify: (nicks) => {
+		for (const n of nicks) for (const res of inboxes.get(n) || []) emit(res, 'folders', { invites: folders.invitesFor(n) });
+	} });
 	const guestsOf = (s) => [...s.viewers.values()].map((v) => ({ guest: v.gid, name: v.name, nick: v.nick, color: v.color, editor: s.interact }));
 	const stateFor = (s) => ({ title: s.title, url: s.url, host: s.host, interact: s.interact, editor: s.interact, guests: guestsOf(s) });
 	const broadcast = (s) => {
@@ -106,6 +110,7 @@ async function start() {
 			inboxes.set(lc(nick), set.add(res));
 			open(res);
 			emit(res, 'invites', { invites: invitesFor(nick) });
+			emit(res, 'folders', { invites: folders.invitesFor(nick) });
 			res.on('close', () => set.delete(res));
 			return;
 		}
@@ -195,6 +200,11 @@ async function start() {
 				return res.end(news);
 			}
 			if (url.pathname === '/api/share' || url.pathname.startsWith('/api/share/')) return route(req, res, url, raw);
+			if (url.pathname === '/api/folder' || url.pathname.startsWith('/api/folder/')) return folders.route(req, res, url, raw);
+			if (url.pathname.startsWith('/f/')) {
+				res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+				return res.end('<!doctype html><title>Страница гостя</title>');
+			}
 			// Остальное — серверу аккаунтов
 			const fwd = http.request(new URL(req.url, acc.url), { method: req.method, headers: req.headers }, (r) => {
 				res.writeHead(r.statusCode, r.headers);
@@ -209,9 +219,11 @@ async function start() {
 		calls,
 		inputs,
 		shares,
+		folders,
 		setNews: (html) => { news = html; },
 		close: () => {
 			for (const s of [...shares.values()]) end(s, 'stopped');
+			for (const f of [...folders.folders.values()]) folders.end(f, 'stopped');
 			for (const set of inboxes.values()) for (const res of set) res.end();
 			server.close();
 			acc.close();

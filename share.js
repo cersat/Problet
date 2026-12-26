@@ -13,7 +13,7 @@ const ID = /^[A-Za-z0-9_-]{12}$/;
 const KEY = /^[A-Za-z0-9_-]{16,64}$/;
 const COLOR = /^#[0-9a-f]{6}$/i;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const api = (p) => sync.siteUrl('api/share/' + p);
+const api = (p) => sync.siteUrl(p.startsWith('/') ? 'api' + p : 'api/share/' + p); // с «/» — другие адреса сервера (общие папки)
 
 class ShareError extends Error {
 	constructor(message, status) {
@@ -21,8 +21,10 @@ class ShareError extends Error {
 		this.status = status;
 	}
 }
+// Отказ сервера. bare — это не его ответ с объяснением, а просто код: прежний сервер такого адреса не знает
+const refusal = (res, json) => Object.assign(new ShareError(json.error || 'Сервер ответил ' + res.status, res.status), { bare: !json.error });
 
-async function request(method, p, { body, raw, headers = {}, query = '' } = {}) {
+async function request(method, p, { body, raw, headers = {}, query = '', binary = false } = {}) {
 	let res;
 	try {
 		const type = raw ? { 'Content-Type': 'image/jpeg' } : body ? { 'Content-Type': 'application/json' } : {};
@@ -30,11 +32,18 @@ async function request(method, p, { body, raw, headers = {}, query = '' } = {}) 
 	} catch (e) {
 		throw new ShareError('Сервер Problet недоступен', 0);
 	}
+	if (binary && res.ok) {
+		try {
+			return Buffer.from(await res.arrayBuffer());
+		} catch (e) {
+			throw new ShareError('Соединение с сервером прервалось', 0);
+		}
+	}
 	let json = {};
 	try {
 		json = await res.json();
 	} catch (e) { /* пустой ответ */ }
-	if (!res.ok) throw new ShareError(json.error || 'Сервер ответил ' + res.status, res.status);
+	if (!res.ok) throw refusal(res, json);
 	return json;
 }
 
@@ -51,7 +60,7 @@ async function stream(p, headers, onEvent, signal, query = '') {
 		try {
 			json = await res.json();
 		} catch (e) { /* пустой ответ */ }
-		throw new ShareError(json.error || 'Сервер ответил ' + res.status, res.status);
+		throw refusal(res, json);
 	}
 	const reader = res.body.getReader();
 	const dec = new TextDecoder();
@@ -458,6 +467,7 @@ class Inbox {
 					this.list = [];
 					this.deps.invitesChanged();
 				}
+				this.deps.folders([]);
 				await sleep(2000);
 				continue;
 			}
@@ -469,7 +479,9 @@ class Inbox {
 			}, 2000);
 			try {
 				await stream('inbox', auth, (ev, d) => {
-					if (ev === 'invites') this.got(Array.isArray(d.invites) ? d.invites : []);
+					const list = Array.isArray(d.invites) ? d.invites : [];
+					if (ev === 'invites') this.got(list);
+					else if (ev === 'folders') this.deps.folders(list); // приглашения в общие папки (folders.js)
 				}, this.ctl.signal);
 			} catch (e) { /* переподключимся */ }
 			clearInterval(watchLogout);
@@ -493,7 +505,7 @@ class Inbox {
 	}
 }
 
-// deps: { pageOf(tab), realWc(tab), sizeOf(tab), changed(), post(tab, ev, data), guestState(tab), invited(inv), notify(title, body), tr(text) }
+// deps: { pageOf(tab), realWc(tab), sizeOf(tab), changed(), post(tab, ev, data), guestState(tab), invited(inv), folders(приглашения в папки), notify(title, body), tr(text) }
 function create(deps) {
 	const hosts = new Map(); // вкладка -> Host
 	const guests = new Map(); // вкладка -> Guest
@@ -521,6 +533,7 @@ function create(deps) {
 	const inbox = new Inbox({
 		invited: (inv) => deps.invited(inv),
 		invitesChanged: () => deps.changed(),
+		folders: (list) => deps.folders(list),
 	});
 
 	function cleanUsers(list) {
@@ -632,4 +645,4 @@ function create(deps) {
 	};
 }
 
-module.exports = { create, cursorCode, NAMED };
+module.exports = { create, cursorCode, NAMED, request, stream, ShareError };

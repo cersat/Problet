@@ -467,9 +467,16 @@ const SETTING_DEFAULTS = {
 	ttsVoice: 'male', // голос «Прочитать вслух» (tts-engine.js)
 	bmBackupKeep: '10', // сколько последних копий хранить
 	easterEggs: true, // пасхалки 1 апреля и на Новый год; выключатель в «Теме» виден только в эти дни
+	mcpEnabled: false, // MCP: нейросети на этом компьютере могут работать с браузером
+	mcpPort: '9427',
+	mcpRead: true, // что им разрешено: читать вкладки
+	mcpTabs: true, // открывать, закрывать, переходить по адресам
+	mcpAct: false, // нажимать и печатать на страницах
+	mcpScript: false, // выполнять свои скрипты на страницах
+	mcpData: false, // закладки и история
 	hotkeys: {}, // только изменённые: { действие: 'Ctrl+Shift+X' }, пустая строка — клавиша отключена
 };
-const BOOL_SETTINGS = ['pageTranslate', 'showUrlInTabs', 'showTabIcons', 'settingsAsTab', 'darkTheme', 'cacheIcons', 'cachePages', 'cacheImages', 'cacheFonts', 'cacheMedia', 'cacheScripts', 'askDownload', 'saveHistory', 'adblock', 'blockTrackers', 'adblockYoutube', 'adblockStub', 'hideCookieBanners', 'calcSuggest', 'searchSuggest', 'dnt', 'autoUpdate', 'updateFaster', 'autoRestart', 'pwOffer', 'pwFill', 'pwGenerate', 'urlSuggest', 'incognitoAsk', 'bmOnlyIcons', 'bookmarksBar', 'tabsTwoRows', 'spacesPopup', 'spacesMerged', 'noDuplicateTabs', 'freezeStart', 'freezeSpaces', 'freezeDiscard', 'warnInsecure', 'httpsOnly', 'hideSystem', 'bmNewTab', 'engineSuggest', 'topSites', 'ntTitle', 'ntSearch', 'ntBookmarks', 'ntRecent', 'notepadDefault', 'welcomeDone', 'syncBookmarks', 'syncSettings', 'syncPasswords', 'syncSpaces', 'syncTabs', 'gpc', 'clearExitCookies', 'clearExitCache', 'clearExitHistory', 'clearExitSites', 'phishWarn', 'webappDesktop', 'easterEggs'];
+const BOOL_SETTINGS = ['pageTranslate', 'showUrlInTabs', 'showTabIcons', 'settingsAsTab', 'darkTheme', 'cacheIcons', 'cachePages', 'cacheImages', 'cacheFonts', 'cacheMedia', 'cacheScripts', 'askDownload', 'saveHistory', 'adblock', 'blockTrackers', 'adblockYoutube', 'adblockStub', 'hideCookieBanners', 'calcSuggest', 'searchSuggest', 'dnt', 'autoUpdate', 'updateFaster', 'autoRestart', 'pwOffer', 'pwFill', 'pwGenerate', 'urlSuggest', 'incognitoAsk', 'bmOnlyIcons', 'bookmarksBar', 'tabsTwoRows', 'spacesPopup', 'spacesMerged', 'noDuplicateTabs', 'freezeStart', 'freezeSpaces', 'freezeDiscard', 'warnInsecure', 'httpsOnly', 'hideSystem', 'bmNewTab', 'engineSuggest', 'topSites', 'ntTitle', 'ntSearch', 'ntBookmarks', 'ntRecent', 'notepadDefault', 'welcomeDone', 'syncBookmarks', 'syncSettings', 'syncPasswords', 'syncSpaces', 'syncTabs', 'gpc', 'clearExitCookies', 'clearExitCache', 'clearExitHistory', 'clearExitSites', 'phishWarn', 'webappDesktop', 'easterEggs', 'mcpEnabled', 'mcpRead', 'mcpTabs', 'mcpAct', 'mcpScript', 'mcpData'];
 const ENUM_SETTINGS = {
 	startup: ['newtab', 'url', 'session'],
 	tabOverflow: ['shrink', 'scroll'],
@@ -539,6 +546,12 @@ function cleanDohUrl(v) {
 function cleanProxyHost(v) {
 	const t = typeof v === 'string' ? v.trim() : '';
 	return t.length <= 253 && /^[A-Za-z0-9.\-_:[\]]+$/.test(t) ? t : '';
+}
+
+// Порт MCP: ниже 1024 системе нужны права администратора
+function cleanMcpPort(v) {
+	const p = cleanProxyPort(v);
+	return Number(p) >= 1024 ? p : '';
 }
 
 function cleanProxyPort(v) {
@@ -759,6 +772,7 @@ function sanitizeSettings(raw) {
 	out.dohUrl = cleanDohUrl(r.dohUrl);
 	out.proxyHost = cleanProxyHost(r.proxyHost);
 	out.proxyPort = cleanProxyPort(r.proxyPort);
+	out.mcpPort = cleanMcpPort(r.mcpPort) || SETTING_DEFAULTS.mcpPort;
 	out.searchKeywords = Array.isArray(r.searchKeywords) ? cleanKeywords(r.searchKeywords) : DEFAULT_KEYWORDS.map((k) => ({ ...k }));
 	out.torPath = typeof r.torPath === 'string' && r.torPath.length <= 1024 && path.isAbsolute(r.torPath) ? r.torPath : '';
 	out.cacheDir = typeof r.cacheDir === 'string' && r.cacheDir.length <= 1024 && path.isAbsolute(r.cacheDir) ? r.cacheDir : '';
@@ -1428,6 +1442,11 @@ function setSettings(patch) {
 		if (t && !cleanProxyHost(t)) throw new Error('Адрес прокси: имя или IP без схемы и пути');
 		next.proxyHost = t;
 	}
+	if (p.mcpPort !== undefined) {
+		const port = cleanMcpPort(p.mcpPort);
+		if (!port) throw new Error('Порт MCP: число от 1024 до 65535');
+		next.mcpPort = port;
+	}
 	if (p.proxyPort !== undefined) {
 		const t = String(p.proxyPort).trim();
 		if (t && !cleanProxyPort(t)) throw new Error('Порт прокси: число от 1 до 65535');
@@ -1858,8 +1877,8 @@ function exportData() {
 	};
 }
 
-// Синхронизация: закладки и настройки уходят снимком. В настройки не входят то, что относится к этому устройству: папки, обновления, сами переключатели синхронизации
-const SYNC_SKIP = /Dir$|^sync|^update|^autoUpdate$|^autoRestart$|^welcomeDone$|^torPath$/;
+// Синхронизация: закладки и настройки уходят снимком. В настройки не входят то, что относится к этому устройству: папки, обновления, доступ нейросетей (MCP), сами переключатели синхронизации
+const SYNC_SKIP = /Dir$|^sync|^mcp|^update|^autoUpdate$|^autoRestart$|^welcomeDone$|^torPath$/;
 function syncSettingsGet() {
 	return Object.fromEntries(Object.entries(data.settings).filter(([k]) => !SYNC_SKIP.test(k)));
 }

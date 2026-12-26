@@ -1,0 +1,120 @@
+section h2, .sf-card h2 {
+	margin: 0 0 12px;
+	font-size: 15px;
+	font-weight: 600;
+	color: var(--text-strong);
+}
+
+section {
+	margin-top: 26px;
+}
+
+.sf-card {
+	margin: 16px 0 0;
+	padding: 16px;
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	background: var(--surface);
+}
+
+section .sf-card {
+	margin: 0 0 12px;
+}
+
+main .hint {
+	max-width: none;
+	margin: 0;
+}
+
+.sf-card .hint {
+	margin: 12px 0 16px;
+}
+
+.sf-pick, .sf-row, .sf-link, .sf-head {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	min-width: 0;
+}
+
+.sf-pick {
+	margin-bottom: 14px;
+}
+
+.sf-pick span, .sf-head .sf-name {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.sf-pick .note, .sf-path, .sf-state, .sf-guests {
+	color: var(--muted);
+	font-size: 13px;
+}
+
+.sf-head svg {
+	flex: none;
+	color: var(--muted);
+}
+
+.sf-head .sf-name {
+	font-weight: 600;
+}
+
+.sf-path {
+	margin: 2px 0 12px;
+	overflow-wrap: anywhere;
+}
+
+.sf-access {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.sf-row {
+	justify-content: space-between;
+	cursor: pointer;
+}
+
+.sf-row small {
+	display: block;
+	margin-top: 2px;
+	color: var(--muted);
+}
+
+.sf-col {
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
+}
+
+.sf-col input {
+	width: 100%;
+	box-sizing: border-box;
+}
+
+.sf-link {
+	margin-top: 12px;
+}
+
+.sf-link input {
+	flex: 1;
+	min-width: 0;
+	font-size: 13px;
+}
+
+.sf-guests {
+	margin: 12px 0 0;
+}
+
+.sf-err {
+	margin: 10px 0;
+	color: var(--danger);
+}
+
+.sf-card [hidden], .sf-card[hidden] {
+	display: none !important;
+}

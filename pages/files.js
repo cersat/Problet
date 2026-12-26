@@ -702,6 +702,7 @@ $('list').addEventListener('contextmenu', (ev) => {
 		if (one) list.push({ label: 'Переименовать', icon: 'rename', key: 'F2', disabled: ro, run: () => startRename(one.path) });
 		list.push({ label: 'Копировать путь', icon: 'link', run: () => act('copy-path', { paths: items.map((e) => e.path) }, 'Путь скопирован') });
 		if (one && one.dir) list.push({ label: 'Закрепить в боковой панели', icon: 'pin', run: () => pin(one.path, true) });
+		if (one && one.dir) list.push({ label: 'Поделиться папкой', icon: 'share', run: () => problet.foldersPage(one.path) });
 		list.push('-');
 		list.push({ label: 'В корзину', icon: 'trash', key: 'Delete', disabled: ro, run: () => remove(false) });
 		list.push({ label: 'Удалить насовсем', icon: 'trash', key: 'Shift+Del', danger: true, disabled: ro, run: () => remove(true) });

@@ -837,6 +837,66 @@
 			<p class="hint" id="gem-ids-empty">Сертификатов пока нет</p>
 		</section>
 
+		<section id="mcp">
+			<h2>Нейросети (MCP)</h2>
+			<p class="hint">Нейросети на этом компьютере (Claude Code, Claude Desktop и другие программы с поддержкой MCP) могут работать с браузером: читать твои вкладки, открывать страницы, а если разрешишь, то нажимать и печатать. Они видят сайты так же, как ты, то есть уже со входом в твои аккаунты. Вкладки инкогнито и Tor, страницы Problet (пароли, настройки, проводник), файлы с диска и содержимое полей с паролями, кодами и картами им недоступны</p>
+			<div class="setting">
+				<div class="what">Включить MCP<small id="mcp-status"></small></div>
+				<label class="switch"><input type="checkbox" data-setting="mcpEnabled"><span></span></label>
+			</div>
+			<div data-dep="mcpEnabled">
+				<h3>Подключение</h3>
+				<div class="setting">
+					<div class="what">Порт<small>Подключиться можно только с этого компьютера: в сеть Problet порт не открывает</small></div>
+					<input type="text" data-setting="mcpPort" spellcheck="false" autocomplete="off" size="6">
+				</div>
+				<div class="data-row">
+					<div class="what"><b>Ключ доступа</b><span id="mcp-key" translate="no">••••••••••••</span></div>
+					<div class="acts">
+						<button id="mcp-show">Показать</button>
+						<button data-mcp-copy="key">Копировать</button>
+						<button id="mcp-new" class="danger">Сменить</button>
+					</div>
+				</div>
+				<div class="data-row">
+					<div class="what"><b>Claude Code</b><span>Команда для терминала: один раз выполнить, и Problet появится во всех проектах</span></div>
+					<button data-mcp-copy="claude">Копировать команду</button>
+				</div>
+				<div class="data-row">
+					<div class="what"><b>Claude Desktop</b><span>Вставить в файл claude_desktop_config.json и перезапустить Claude. Нужен Node.js: связь идёт через программу mcp-remote, её скачает npx</span></div>
+					<button data-mcp-copy="stdio">Копировать настройки</button>
+				</div>
+				<div class="data-row">
+					<div class="what"><b>Другие программы</b><span>Адрес <code id="mcp-address" translate="no"></code> и ключ в заголовке Authorization, в виде JSON</span></div>
+					<button data-mcp-copy="json">Копировать настройки</button>
+				</div>
+				<h3>Что разрешено</h3>
+				<div class="setting">
+					<div class="what">Читать открытые вкладки<small>Список вкладок, текст страниц и снимки экрана</small></div>
+					<label class="switch"><input type="checkbox" data-setting="mcpRead"><span></span></label>
+				</div>
+				<div class="setting">
+					<div class="what">Открывать и закрывать вкладки<small>А ещё переходить по адресам, назад, вперёд и обновлять</small></div>
+					<label class="switch"><input type="checkbox" data-setting="mcpTabs"><span></span></label>
+				</div>
+				<div class="setting">
+					<div class="what">Нажимать и печатать на страницах<small>На сайтах, где ты вошёл, это делается от твоего имени: нейросеть сможет отправить сообщение или оформить заказ</small></div>
+					<label class="switch"><input type="checkbox" data-setting="mcpAct"><span></span></label>
+				</div>
+				<div class="setting">
+					<div class="what">Выполнять скрипты на страницах<small>Любой JavaScript от имени сайта. Скрипт видит на странице всё, в том числе поля с паролями, поэтому включай только для разработки</small></div>
+					<label class="switch"><input type="checkbox" data-setting="mcpScript"><span></span></label>
+				</div>
+				<div class="setting">
+					<div class="what">Закладки и история<small>Искать в них и добавлять закладки. Папка «Скрытые» не видна</small></div>
+					<label class="switch"><input type="checkbox" data-setting="mcpData"><span></span></label>
+				</div>
+				<h3>Последние обращения</h3>
+				<div id="mcp-recent"></div>
+				<p class="hint" id="mcp-recent-empty">Пока никто не обращался</p>
+			</div>
+		</section>
+
 		<section id="support">
 			<h2>Поддержка</h2>
 			<div class="setting">

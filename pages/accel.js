@@ -46,6 +46,7 @@
 		{ id: 'muteTab', label: 'Выключить или включить звук вкладки', key: '' },
 		{ id: 'qrCode', label: 'QR-код страницы', key: '' },
 		{ id: 'share', label: 'Problet Share', key: '' },
+		{ id: 'sharedFolders', label: 'Общие папки', key: '' },
 		{ id: 'webPanel', label: 'Показать или скрыть веб-панель', key: '' },
 		{ id: 'taskManager', label: 'Диспетчер задач', key: 'Shift+Esc' },
 		{ id: 'devtools', label: 'Инструменты разработчика', key: 'F12' },

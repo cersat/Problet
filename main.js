@@ -345,6 +345,36 @@ const m = {
 	get senderTab() {
 		return senderTab;
 	},
+	get closeTab() {
+		return closeTab;
+	},
+	get wakeTab() {
+		return wakeTab;
+	},
+	get onScreen() {
+		return onScreen;
+	},
+	get canBack() {
+		return canBack;
+	},
+	get canForward() {
+		return canForward;
+	},
+	get tabBack() {
+		return tabBack;
+	},
+	get tabForward() {
+		return tabForward;
+	},
+	get isOnion() {
+		return isOnion;
+	},
+	get shareNotify() {
+		return shareNotify;
+	},
+	get share() {
+		return share;
+	},
 	set currentSpace(v) {
 		currentSpace = v;
 	},
@@ -353,7 +383,7 @@ const m = {
 	},
 };
 
-const INTERNAL_PAGES = new Set(['settings', 'bookmarks', 'newtab', 'history', 'downloads', 'passwords', 'version', 'spaces', 'chars', 'insecure', 'phishing', 'blocklist', 'cookies', 'pwsave', 'pwfill', 'files', 'svgedit', 'folder', 'bmstar', 'offline', 'game', 'parental', 'notepad', 'terminal', 'welcome', 'calc', 'tor', 'qr', 'share', 'shareview', 'news', 'tasks']);
+const INTERNAL_PAGES = new Set(['settings', 'bookmarks', 'newtab', 'history', 'downloads', 'passwords', 'version', 'spaces', 'chars', 'insecure', 'phishing', 'blocklist', 'cookies', 'pwsave', 'pwfill', 'files', 'svgedit', 'folder', 'bmstar', 'offline', 'game', 'parental', 'notepad', 'terminal', 'welcome', 'calc', 'tor', 'qr', 'share', 'shareview', 'sharedfolders', 'news', 'tasks']);
 const FIND_WIDTH = 390;
 const FIND_HEIGHT = 46;
 const NEWTAB = 'problet://newtab/';
@@ -710,7 +740,7 @@ function tabTitle(t) {
 const ICONS = require('./pages/icons');
 const fm = require('./filemanager');
 // страница → значок; толщина линий — из темы («Толщина иконок»), готовые картинки помнятся для каждой толщины
-const INTERNAL_ICON_NAMES = { parental: 'lock', cookies: 'lock', files: 'folder', terminal: 'terminal', tasks: 'tasks' };
+const INTERNAL_ICON_NAMES = { parental: 'lock', cookies: 'lock', files: 'folder', terminal: 'terminal', tasks: 'tasks', sharedfolders: 'folder' };
 for (const name of ['settings', 'bookmarks', 'history', 'version', 'passwords', 'downloads', 'offline', 'svgedit', 'spaces', 'game', 'blocklist', 'notepad', 'calc']) INTERNAL_ICON_NAMES[name] = name;
 const internalIconCache = new Map();
 function internalIconsNow() {
@@ -1856,6 +1886,7 @@ function wireTab(tab) {
 			wc.loadURL(insecure).catch(() => {});
 			return;
 		}
+		tab.failedText = description;
 		tab.failedUrl = url; // в адресной строке остаётся адрес, который не открылся: опечатку можно сразу поправить
 		wc.loadURL(errorPage(code, description, url)).catch(() => {});
 	});
@@ -2948,6 +2979,7 @@ const ACTION_RUN = {
 	source: () => viewSource(),
 	devtools: () => toggleDevTools(),
 	taskManager: () => openInternal('tasks'),
+	sharedFolders: () => openInternal('sharedfolders'),
 	palette: () => openPalette(),
 	installApp: () => installWebApp(activeTab()),
 	muteTab: () => {
@@ -3585,6 +3617,8 @@ let appQuitting = false;
 app.on('before-quit', () => {
 	appQuitting = true;
 	share.shutdown(); // сессии Share заканчиваются вместе с браузером, гости видят «хост закрыл»
+	ipcMcp.stop();
+	ipcFolders.shutdown(); // общие папки закрываются вместе с браузером
 });
 
 // Данные для значка и названия: манифест сайта, значки из <link>, название приложения
@@ -4780,6 +4814,7 @@ function applySettings() {
 	sendBar(); // значки встроенных страниц на панели закладок рисуются с толщиной линий из темы
 	cache.checkRetention();
 	applyNetwork(false);
+	if (!headless.enabled) ipcMcp.apply();
 }
 
 // DNS через HTTPS, прокси, внешние списки блокировки и список фишинга: применяются при запуске и когда меняются их настройки
@@ -5317,6 +5352,7 @@ const share = shareMod.create({
 		if (tab.id === activeId) sendState();
 	},
 	invited: (inv) => shareNotify('Приглашение в Problet Share', inv.host + ': ' + (inv.title || inv.url || ''), () => openShareInvite(inv.id)),
+	folders: (list) => ipcFolders.gotInvites(list),
 	notify: (title, body) => shareNotify(title, body),
 	tr,
 });
@@ -5333,6 +5369,7 @@ handle('share:get', () => {
 		url: tab ? (tab.view.virtual ? tab.pendingUrl || tab.url : tab.view.webContents.getURL()) || '' : '',
 		host: h ? h.view() : null,
 		invites: share.invites(),
+		folderInvites: ipcFolders.invites(),
 	};
 });
 handle('share:set', async (opts) => {
@@ -5678,6 +5715,8 @@ handle('chars:pick', (ch) => {
 const ipcCookies = require('./ipc-cookies')(m);
 
 const ipcHistory = require('./ipc-history')(m);
+const ipcMcp = require('./ipc-mcp')(m);
+const ipcFolders = require('./ipc-folders')(m);
 
 // У закладок на встроенные страницы значок свой, из набора иконок; в данных он не хранится
 handle('bookmarks:state', () => {
@@ -6994,6 +7033,7 @@ app.whenReady().then(() => {
 	if (!headless.enabled) {
 		share.start(); // приглашения Problet Share приходят, пока аккаунт вошёл
 		news.start();
+		ipcMcp.start();
 	}
 	// Разовый запуск --fetch живёт секунды и не обновляется; управляемый headless работает долго и обновляется сам: нажать «Перезапустить» там некому, поэтому после загрузки он перезапускается сам с теми же параметрами
 	if (!headless.opt('fetch')) updater.schedule(() => ({ every: settings().updateEvery, enabled: settings().autoUpdate, restart: headless.enabled || settings().autoRestart, faster: settings().updateFaster, off: safeMode }));

@@ -1388,3 +1388,9 @@ button.danger.solid:hover { filter: brightness(1.12); background: var(--danger);
 /* Контейнеры и веб-панели в настройках */
 .data-row .cdot { flex: none; width: 14px; height: 14px; border-radius: 50%; margin: 0 7px; }
 .data-row .acts input[type=text] { margin-top: 0 !important; width: 220px; }
+
+/* Нейросети (MCP): список последних обращений */
+#mcp-status.bad, .mcp-call .bad { color: var(--danger); }
+.mcp-call { display: flex; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+.mcp-call time { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+.mcp-call span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

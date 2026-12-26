@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ru">
+<head>
+	<meta charset="utf-8">
+	<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src * data:">
+	<script src="i18n-en.js"></script>
+	<script src="i18n.js"></script>
+	<script src="icons.js"></script>
+	<title>Общие папки</title>
+	<link rel="stylesheet" href="theme.css">
+	<link rel="stylesheet" href="common.css">
+	<link rel="stylesheet" href="sharedfolders.css">
+</head>
+<body class="list-page">
+	<main>
+		<header>
+			<h1>Общие папки</h1>
+		</header>
+		<p class="hint">Папку этого компьютера увидят те, кому ты её откроешь: по ссылке в любом браузере или по приглашению в Problet. Файлы идут через сервер Problet и на нём не хранятся. Доступ есть, пока работает этот браузер</p>
+		<div id="out" class="sf-card" hidden>
+			<p>Чтобы делиться папками и получать приглашения, войди в аккаунт Problet</p>
+			<button class="primary" id="login" type="button">Открыть настройки</button>
+		</div>
+		<div id="in" hidden>
+			<form id="add" class="sf-card">
+				<h2>Поделиться папкой</h2>
+				<div class="sf-pick">
+					<span id="dir" class="note"></span>
+					<button id="pick" type="button">Выбрать папку</button>
+				</div>
+				<div id="add-access"></div>
+				<p class="hint">Видно всё, что лежит в папке, вместе со скрытыми файлами. Ссылки, которые ведут за её пределы, гостям не показываются</p>
+				<p id="add-err" class="sf-err" hidden></p>
+				<button class="primary" id="go" type="submit">Открыть доступ</button>
+			</form>
+			<section id="mine" hidden>
+				<h2>Сейчас открыты</h2>
+				<div id="folders"></div>
+			</section>
+			<section id="invbox" hidden>
+				<h2>Открыли тебе</h2>
+				<div id="invites"></div>
+			</section>
+		</div>
+	</main>
+	<script src="sharedfolders.js"></script>
+</body>
+</html>

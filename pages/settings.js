@@ -1397,6 +1397,65 @@ problet.onChange((kinds) => {
 	if (kinds.includes('smallweb') || kinds.includes('all')) loadSmallWeb().catch(() => {});
 });
 
+// ---------- Нейросети (MCP) ----------
+
+let mcpKeyShown = false;
+async function loadMcp() {
+	const st = await problet.mcpState();
+	const status = $('mcp-status');
+	status.textContent = st.parental ? 'Не работает, пока включён родительский контроль' : st.error || (st.running ? 'Работает, нейросети могут подключаться' : 'Выключено');
+	status.classList.toggle('bad', !!st.error);
+	$('mcp-address').textContent = st.address;
+	$('mcp-key').textContent = mcpKeyShown ? await problet.mcpKey() : '••••••••••••';
+	$('mcp-show').textContent = mcpKeyShown ? 'Скрыть' : 'Показать';
+	$('mcp-recent-empty').classList.toggle('hidden', st.recent.length > 0);
+	$('mcp-recent').replaceChildren(...st.recent.map((r) => {
+		const row = document.createElement('div');
+		row.className = 'mcp-call';
+		const time = document.createElement('time');
+		time.textContent = new Date(r.time).toLocaleTimeString('ru', { hour12: false });
+		const what = document.createElement('span');
+		what.textContent = r.tool + (r.site ? ' · ' + r.site : '');
+		what.setAttribute('translate', 'no');
+		row.append(time, what);
+		if (!r.ok) row.append(Object.assign(document.createElement('span'), { className: 'bad', textContent: 'отказ или ошибка' }));
+		return row;
+	}));
+}
+$('mcp-show').addEventListener('click', () => run(async () => {
+	mcpKeyShown = !mcpKeyShown;
+	await loadMcp();
+}));
+let mcpNewTimer = null;
+$('mcp-new').addEventListener('click', () => run(async () => {
+	const b = $('mcp-new');
+	if (!mcpNewTimer) {
+		// Второе нажатие подтверждает: все подключённые программы придётся настроить заново
+		b.textContent = 'Точно сменить?';
+		mcpNewTimer = setTimeout(() => {
+			mcpNewTimer = null;
+			b.textContent = 'Сменить';
+		}, 4000);
+		return;
+	}
+	clearTimeout(mcpNewTimer);
+	mcpNewTimer = null;
+	b.textContent = 'Сменить';
+	await problet.mcpNewKey();
+	await loadMcp();
+	say('Ключ сменён: старый больше не действует, настрой программы заново');
+}));
+for (const b of document.querySelectorAll('[data-mcp-copy]')) {
+	b.addEventListener('click', () => run(async () => {
+		await problet.mcpCopy(b.dataset.mcpCopy);
+		say('Скопировано. Внутри ключ доступа, не показывай его чужим');
+	}));
+}
+loadMcp().catch(() => {});
+problet.onChange((kinds) => {
+	if (kinds.includes('mcp') || kinds.includes('settings') || kinds.includes('all')) loadMcp().catch(() => {});
+});
+
 // Свои настройки аддона: поля из addon.json, значения хранит браузер
 function addonConfigBlock(e) {
 	const wrap = document.createElement('div');

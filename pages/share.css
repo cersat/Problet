@@ -12,6 +12,7 @@
 .share-page .col input { width: 100%; }
 .share-page .buttons { display: flex; gap: 8px; }
 .share-page .buttons button { flex: 1; }
+.share-page #folders { margin-top: 14px; }
 .share-page .err { margin: 8px 0 0; color: var(--danger); font-size: 13px; }
 .share-page .linkbox { display: flex; gap: 6px; margin-top: 12px; }
 .share-page .linkbox input { flex: 1; min-width: 0; font-size: 12px; }
