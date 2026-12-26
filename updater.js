@@ -574,7 +574,6 @@ async function apply() {
 const BUILDING_EVERY = 2;
 function schedule(opts) {
 	if (timer) clearInterval(timer);
-	loadCache();
 	if (mode() === 'tar') tarCleanup(path.dirname(process.execPath));
 	let last = 0;
 	const run = async (startup) => {
@@ -599,4 +598,4 @@ function schedule(opts) {
 
 const hooks = {}; // beforeRestart: главный процесс сохраняет окно и сессию перед перезапуском в новую версию
 
-module.exports = { TAR_SCRIPT, tarStrip, tarStage, tarSwap, tarCleanup, hooks, setChannel, stableFor, stableTag, isBeta, seriesOf, looksLikeAppImage, restartAppImage, check, prepare, apply, getState, onChange, schedule, isNewer, pickAsset };
+module.exports = { loadCache, TAR_SCRIPT, tarStrip, tarStage, tarSwap, tarCleanup, hooks, setChannel, stableFor, stableTag, isBeta, seriesOf, looksLikeAppImage, restartAppImage, check, prepare, apply, getState, onChange, schedule, isNewer, pickAsset };

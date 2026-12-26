@@ -567,14 +567,7 @@ const writeState = (s) => fs.writeFileSync(stateFile(), JSON.stringify(s));
 function linuxDesktopFile(launcher, iconSource) {
 	const apps = path.join(os.homedir(), '.local', 'share', 'applications');
 	fs.mkdirSync(apps, { recursive: true });
-	const icons = path.join(os.homedir(), '.local', 'share', 'icons');
-	const icon = path.join(icons, 'problet.png');
-	try {
-		if (!fs.existsSync(icon) && iconSource) {
-			fs.mkdirSync(icons, { recursive: true });
-			fs.copyFileSync(iconSource, icon);
-		}
-	} catch (e) { /* без значка */ }
+	const icon = require('./desktop').putIcon(iconSource, os.homedir());
 	const file = path.join(apps, 'problet-files.desktop');
 	const exec = '"' + launcher.replace(/(["`$\\])/g, '\\$1') + '"';
 	fs.writeFileSync(file, [

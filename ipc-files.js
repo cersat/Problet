@@ -53,11 +53,11 @@ module.exports = function (m) {
 		let launcher = process.execPath;
 		if (process.platform === 'linux' && process.env.APPIMAGE) {
 			// AppImage: тот же скрипт-посредник, что и у ярлыка браузера (передаёт папку запущенному окну)
-			const { apps } = require('./desktop').writeLauncher(process.env.APPIMAGE, path.join(__dirname, 'icon.png'), os.homedir(), app.getPath('userData'));
+			const { apps } = require('./desktop').writeLauncher(process.env.APPIMAGE, m.appIcon(), os.homedir(), app.getPath('userData'));
 			launcher = path.join(os.homedir(), '.local', 'share', 'problet', 'open.sh');
 			m.log('ярлык браузера обновлён', apps);
 		}
-		return fm.setDefault(launcher, path.join(__dirname, 'icon.png'));
+		return fm.setDefault(launcher, m.appIcon());
 	});
 
 	// Страница problet:// не может сама перейти на file://, поэтому открываем файл в её вкладке отсюда

@@ -1,6 +1,5 @@
 // IPC: приветствие, сайт Problet, удаление программы, браузер по умолчанию, открытие внутренних страниц
 const { app, dialog } = require('electron');
-const path = require('path');
 const os = require('os');
 const store = require('./store');
 const parental = require('./parental');
@@ -54,7 +53,7 @@ module.exports = function (m) {
 			// AppImage сам в меню приложений не появляется: записываем свой ярлык, который запускает именно этот файл
 			if (process.env.APPIMAGE) {
 				try {
-					const { apps } = require('./desktop').writeLauncher(process.env.APPIMAGE, path.join(__dirname, 'icon.png'), os.homedir(), app.getPath('userData'));
+					const { apps } = require('./desktop').writeLauncher(process.env.APPIMAGE, m.appIcon(), os.homedir(), app.getPath('userData'));
 					await run('update-desktop-database', [apps]);
 					await run('xdg-mime', ['default', 'problet.desktop', 'x-scheme-handler/http']);
 					await run('xdg-mime', ['default', 'problet.desktop', 'x-scheme-handler/https']);

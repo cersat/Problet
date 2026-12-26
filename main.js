@@ -156,6 +156,21 @@ app.on('browser-window-created', (_e, w) => {
 		w.setIcon(appIcon());
 	} catch (e) { /* иконка не критична */ }
 });
+// Стала ли сборка бетой или stable, выясняется при проверке обновлений: тогда иконка меняется и у открытых окон, и в ярлыках Linux
+let shownIcon = '';
+const ownIcons = new WeakSet(); // окна веб-приложений со своим значком
+function refreshIcon() {
+	const icon = appIcon();
+	if (icon === shownIcon) return;
+	const first = !shownIcon;
+	shownIcon = icon;
+	try {
+		if (process.platform === 'darwin') {
+			if (!first || updater.isBeta()) app.dock.setIcon(icon); // в самой программе лежит обычная иконка
+		} else for (const w of BrowserWindow.getAllWindows()) if (!ownIcons.has(w)) w.setIcon(icon);
+		if (process.platform === 'linux' && !headless.enabled) require('./desktop').setLauncherIcon(icon, os.homedir());
+	} catch (e) { log('не удалось сменить иконку', e); }
+}
 
 // Окно ошибки (errorwin.js) показывается и для своих ошибок, например из showError('Заголовок', текст)
 const showError = (title, text) => errorwin.show(title, text);
@@ -182,6 +197,9 @@ const m = {
 	},
 	get log() {
 		return log;
+	},
+	get appIcon() {
+		return appIcon;
 	},
 	get iconByOrigin() {
 		return iconByOrigin;
@@ -2460,7 +2478,8 @@ async function passkeyRun(tab, origin, kind, options) {
 	if (kind === 'create') {
 		const req = passkeys.parseCreate(origin, options);
 		if (tab.incognito) throw denied('В окне инкогнито ключи доступа не сохраняются');
-		if (vault.passkeysFor(req.rpId, req.exclude).length) throw new passkeys.PasskeyError('InvalidStateError', 'Ключ для этого аккаунта уже есть');
+		// Отказ, только если сайт сам назвал ключ, который уже есть. Без списка — новый ключ заменит прежний ключ того же пользователя
+		if (req.exclude.length && vault.passkeysFor(req.rpId, req.exclude).length) throw new passkeys.PasskeyError('InvalidStateError', 'Ключ для этого аккаунта уже есть');
 		const who = req.displayName || req.userName || 'без имени';
 		if ((await askPasskey({ title: 'Ключ доступа', message: 'Создать ключ доступа для ' + req.rpId + '?', detail: 'Аккаунт: ' + who + (req.userName && req.displayName && req.userName !== req.displayName ? ' (' + req.userName + ')' : '') + '\n\nКлюч будет храниться в зашифрованном хранилище паролей Problet.', buttons: ['Создать', 'Отмена'] })) !== 0) throw denied('Создание ключа отменено');
 		const made = passkeys.create(req);
@@ -3886,6 +3905,7 @@ function openWebApp(id) {
 		webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, ...(boundContainer(a.url) ? { session: containerSession(boundContainer(a.url)) } : {}) },
 	});
 	w.removeMenu();
+	if (!icon.isEmpty()) ownIcons.add(w);
 	if (!icon.isEmpty()) setImmediate(() => { if (!w.isDestroyed()) w.setIcon(icon); }); // общий обработчик новых окон ставит значок Problet
 	if (process.platform === 'win32') {
 		try {
@@ -6867,11 +6887,12 @@ app.whenReady().then(() => {
 		app.quit();
 		return;
 	}
+	updater.loadCache(); // до первого окна и ярлыка: по кешу видно, бета это или stable
 	if (process.platform === 'linux' && (process.env.APPIMAGE || app.isPackaged) && !headless.enabled) { // без окна профиль временный: ярлык и приём ссылок остаются у обычного Problet
 		try {
 			const desktop = require('./desktop');
 			// Ярлык, записанный старой версией, запускал AppImage напрямую (и без FUSE не работал): переписываем его на скрипт, который передаёт ссылку запущенному браузеру
-			if (process.env.APPIMAGE && fs.existsSync(path.join(os.homedir(), '.local', 'share', 'applications', 'problet.desktop'))) desktop.writeLauncher(process.env.APPIMAGE, path.join(__dirname, 'icon.png'), os.homedir(), app.getPath('userData'));
+			if (process.env.APPIMAGE && fs.existsSync(path.join(os.homedir(), '.local', 'share', 'applications', 'problet.desktop'))) desktop.writeLauncher(process.env.APPIMAGE, appIcon(), os.homedir(), app.getPath('userData'));
 			// Папка inbox: ссылки от ярлыка AppImage и ключи --focus, --terminal-folder, --terminal от команды problet (она не запускает вторую копию браузера)
 			desktop.startInbox(app.getPath('userData'), openIncoming, (args, cwd) => openLaunch(args, cwd));
 		} catch (e) { log('не удалось подготовить приём ссылок из системы', e); }
@@ -6956,7 +6977,9 @@ app.whenReady().then(() => {
 	}
 	createWindow();
 	if (headless.enabled) startHeadless();
+	refreshIcon();
 	updater.onChange((st) => {
+		refreshIcon();
 		if (win && !win.isDestroyed()) win.webContents.send('update-state', st);
 		refreshTip();
 	});

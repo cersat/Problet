@@ -47,7 +47,7 @@ async function run(withData) {
 	if (p.kind === 'appimage') {
 		fs.rmSync(p.target, { force: true });
 		const home = os.homedir();
-		for (const f of [path.join(home, '.local', 'share', 'applications', 'problet.desktop'), path.join(home, '.local', 'share', 'icons', 'problet.png')]) fs.rmSync(f, { force: true });
+		for (const f of [path.join(home, '.local', 'share', 'applications', 'problet.desktop'), path.join(home, '.local', 'share', 'icons', 'problet.png'), path.join(home, '.local', 'share', 'icons', 'problet-beta.png')]) fs.rmSync(f, { force: true });
 		if (withData) for (const d of dataDirs()) fs.rmSync(d, { recursive: true, force: true });
 		return;
 	}

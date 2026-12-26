@@ -103,6 +103,39 @@ module.exports = {
 		const dup = await ev(`navigator.credentials.create({ publicKey: { rp: { name: 'Тест' }, user: { id: new Uint8Array([1, 2, 3, 4]), name: 'kot', displayName: 'Кот' }, challenge: new Uint8Array(32), pubKeyCredParams: [{ type: 'public-key', alg: -7 }], excludeCredentials: [{ type: 'public-key', id: Uint8Array.from(atob(${JSON.stringify(made.rawId.replace(/-/g, '+').replace(/_/g, '/') + '=='.slice(0, (4 - made.rawId.length % 4) % 4))}), (x) => x.charCodeAt(0)) }] } }).then(() => 'создан', (e) => e.name)`);
 		t.check('уже имеющийся ключ: InvalidStateError', dup === 'InvalidStateError', dup);
 
+		// Запрос и разбор ответа, как на GitHub: @github/webauthn-json в строгом режиме дописывает в ответ toJSON, clientExtensionResults и transports.
+		// Списка имеющихся ключей в запросе нет, хотя в хранилище уже лежит ключ того же пользователя (остался от неудачной попытки)
+		const gh = await ev(`(async () => {
+			'use strict';
+			const c = await navigator.credentials.create({ publicKey: { rp: { name: 'GitHub', id: 'localhost' }, user: { id: new Uint8Array([1, 2, 3, 4]), name: 'kot', displayName: 'kot' }, challenge: new Uint8Array(32), pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], timeout: 60000, excludeCredentials: [], authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'required' }, attestation: 'none', extensions: { credProps: true } } });
+			const own = JSON.stringify(c);
+			c.toJSON = () => {
+				c.clientExtensionResults = c.getClientExtensionResults();
+				c.response.transports = c.response.getTransports();
+				return { id: c.id, clientExtensionResults: c.clientExtensionResults, transports: c.response.transports };
+			};
+			const g = await navigator.credentials.get({ publicKey: { rpId: 'localhost', challenge: new Uint8Array(32), allowCredentials: [{ type: 'public-key', id: c.rawId }] } });
+			g.toJSON = () => ({ id: g.id });
+			return { id: c.id, json: JSON.parse(JSON.stringify(c)), own: JSON.parse(own), get: JSON.parse(JSON.stringify(g)) };
+		})().catch((e) => ({ error: e.name + ': ' + e.message }))`);
+		t.check('запрос как у GitHub: ключ создаётся поверх оставшегося, сайт может заменить toJSON', gh && !gh.error && gh.id !== made.id && gh.json.id === gh.id && gh.json.transports.includes('internal'), gh);
+		if (!gh || gh.error) return;
+		t.check('сайт просил credProps: ответ говорит, что ключ сохранён', gh.json.clientExtensionResults.credProps.rk === true && gh.own.clientExtensionResults.credProps.rk === true, gh);
+		t.check('вход: сайт тоже может заменить toJSON', gh.get.id === gh.id, gh.get);
+		const after = await b.fe(`w.problet.passkeyList()`);
+		t.check('новый ключ заменил прежний ключ того же пользователя', after.length === 1 && after[0].id === gh.id, after);
+		const caps = await ev(`PublicKeyCredential.getClientCapabilities()`);
+		t.check('возможности: платформенный ключ есть, подсказки в поле логина нет', caps.userVerifyingPlatformAuthenticator === true && caps.passkeyPlatformAuthenticator === true && caps.conditionalGet === false && caps['extension:credProps'] === true && caps['extension:prf'] === false, caps);
+		const foreign = await ev(`(async () => {
+			const f = document.createElement('iframe');
+			document.body.append(f);
+			const challenge = new f.contentWindow.ArrayBuffer(16);
+			new Uint8Array(challenge).fill(7);
+			const c = await navigator.credentials.get({ publicKey: { challenge } });
+			return JSON.parse(new TextDecoder().decode(c.response.clientDataJSON)).challenge;
+		})().catch((e) => e.name + ': ' + e.message)`);
+		t.check('вызов из буфера другого окна подписывается целиком', foreign === Buffer.alloc(16, 7).toString('base64url'), foreign);
+
 		// Чужой домен ключа
 		const evil = await ev(`navigator.credentials.get({ publicKey: { rpId: 'example.org', challenge: new Uint8Array(32) } }).then(() => 'вошёл', (e) => e.name)`);
 		t.check('домен не со страницы: SecurityError', evil === 'SecurityError', evil);

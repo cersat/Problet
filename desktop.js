@@ -50,16 +50,41 @@ function writeOpenScript(appImage, userData, home) {
 	return script;
 }
 
+// Кладёт иконку для ярлыков в папку пользователя и возвращает её путь. У беты своё имя файла: рабочий стол запоминает картинку по имени
+// и не заметил бы подмены. problet.png есть всегда: на него по имени ссылаются ярлыки веб-приложений без своего значка
+function putIcon(iconSource, home) {
+	const icons = path.join(home, '.local', 'share', 'icons');
+	const normal = path.join(icons, 'problet.png');
+	const beta = path.join(icons, 'problet-beta.png');
+	const isBeta = path.basename(iconSource) === 'icon-beta.png';
+	fs.mkdirSync(icons, { recursive: true });
+	fs.copyFileSync(path.join(__dirname, 'icon.png'), normal);
+	if (isBeta) fs.copyFileSync(iconSource, beta);
+	else fs.rmSync(beta, { force: true });
+	return isBeta ? beta : normal;
+}
+
+// Меняет иконку в уже записанных ярлыках браузера и проводника: сборка стала бетой или stable. Чужую иконку не трогает
+function setLauncherIcon(iconSource, home) {
+	const ours = path.join(home, '.local', 'share', 'icons', 'problet');
+	const line = new RegExp('^Icon=' + ours.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(-beta)?\\.png$', 'm');
+	const files = ['problet.desktop', 'problet-files.desktop'].map((f) => path.join(home, '.local', 'share', 'applications', f)).filter((f) => fs.existsSync(f) && line.test(fs.readFileSync(f, 'utf8')));
+	if (!files.length) return;
+	const icon = putIcon(iconSource, home);
+	for (const f of files) {
+		const text = fs.readFileSync(f, 'utf8');
+		const next = text.replace(line, () => 'Icon=' + icon);
+		if (next !== text) fs.writeFileSync(f, next);
+	}
+}
+
 // Ярлык для AppImage: в меню приложений он сам не появляется, а без ярлыка система не может назначить браузер по умолчанию
 function writeLauncher(appImage, iconSource, home, userData) {
 	const apps = path.join(home, '.local', 'share', 'applications');
-	const icons = path.join(home, '.local', 'share', 'icons');
 	const bin = path.join(home, '.local', 'share', 'problet');
 	fs.mkdirSync(apps, { recursive: true });
-	fs.mkdirSync(icons, { recursive: true });
 	fs.mkdirSync(bin, { recursive: true });
-	const icon = path.join(icons, 'problet.png');
-	fs.copyFileSync(iconSource, icon);
+	const icon = putIcon(iconSource, home);
 	const script = writeOpenScript(appImage, userData, home);
 	const exec = '"' + script.replace(/(["`$\\])/g, '\\$1') + '"';
 	const file = path.join(apps, 'problet.desktop');
@@ -183,4 +208,4 @@ function installCommand(exePath, home, platform = process.platform, env = proces
 	return null;
 }
 
-module.exports = { writeLauncher, writeOpenScript, startInbox, hasFuse, installCommand };
+module.exports = { putIcon, setLauncherIcon, writeLauncher, writeOpenScript, startInbox, hasFuse, installCommand };

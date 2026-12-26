@@ -355,7 +355,7 @@ if (location.protocol !== 'problet:') {
 			const creds = navigator.credentials;
 			if (!creds || !bridge || typeof PublicKeyCredential === 'undefined') return;
 			const toB64 = (buf) => {
-				const bytes = buf instanceof ArrayBuffer ? new Uint8Array(buf) : new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+				const bytes = ArrayBuffer.isView(buf) ? new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength) : new Uint8Array(buf); // буфер может быть и из чужого окна (iframe), instanceof его не узнаёт
 				let s = '';
 				for (const b of bytes) s += String.fromCharCode(b);
 				return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -368,7 +368,7 @@ if (location.protocol !== 'problet:') {
 			};
 			const descriptors = (list) => (Array.isArray(list) ? list.map((c) => ({ type: c.type, id: toB64(c.id) })) : undefined);
 			const fail = (r) => new DOMException(r.message, r.error);
-			const credential = (r, attestation) => {
+			const credential = (r, attestation, extensions) => {
 				const rawId = fromB64(r.id);
 				const response = Object.create(attestation ? AuthenticatorAttestationResponse.prototype : AuthenticatorAssertionResponse.prototype);
 				const own = { clientDataJSON: fromB64(r.clientDataJSON) };
@@ -383,7 +383,7 @@ if (location.protocol !== 'problet:') {
 				for (const [k, v] of Object.entries(own)) Object.defineProperty(response, k, { value: v, enumerable: true });
 				const cred = Object.create(PublicKeyCredential.prototype);
 				const json = () => {
-					const out = { id: r.id, rawId: r.id, type: 'public-key', authenticatorAttachment: 'platform', clientExtensionResults: {}, response: { clientDataJSON: r.clientDataJSON } };
+					const out = { id: r.id, rawId: r.id, type: 'public-key', authenticatorAttachment: 'platform', clientExtensionResults: extensions, response: { clientDataJSON: r.clientDataJSON } };
 					if (attestation) Object.assign(out.response, { attestationObject: r.attestationObject, transports: r.transports, authenticatorData: r.authenticatorData, publicKey: r.publicKey, publicKeyAlgorithm: r.publicKeyAlgorithm });
 					else Object.assign(out.response, { authenticatorData: r.authenticatorData, signature: r.signature, userHandle: r.userHandle || undefined });
 					return out;
@@ -394,8 +394,9 @@ if (location.protocol !== 'problet:') {
 					type: { value: 'public-key', enumerable: true },
 					response: { value: response, enumerable: true },
 					authenticatorAttachment: { value: 'platform', enumerable: true },
-					getClientExtensionResults: { value: () => ({}) },
-					toJSON: { value: json },
+					// Методы, как и у настоящего ответа, можно перезаписать: @github/webauthn-json (им пользуется GitHub) присваивает ответу свой toJSON
+					getClientExtensionResults: { value: () => extensions, writable: true, configurable: true },
+					toJSON: { value: json, writable: true, configurable: true },
 				});
 				return cred;
 			};
@@ -407,7 +408,7 @@ if (location.protocol !== 'problet:') {
 				if (options.signal && options.signal.aborted) throw options.signal.reason || new DOMException('Отменено', 'AbortError');
 				const r = await bridge('create', { rp: pk.rp, user: pk.user && { id: toB64(pk.user.id), name: pk.user.name, displayName: pk.user.displayName }, challenge: toB64(pk.challenge), pubKeyCredParams: pk.pubKeyCredParams, excludeCredentials: descriptors(pk.excludeCredentials), authenticatorSelection: pk.authenticatorSelection });
 				if (r.error) throw fail(r);
-				return credential(r.ok, true);
+				return credential(r.ok, true, pk.extensions && pk.extensions.credProps ? { credProps: { rk: true } } : {}); // ключ всегда хранится в Problet, сайту это сообщается, если он спросил
 			};
 			creds.get = async function (options) {
 				const pk = options && options.publicKey;
@@ -415,11 +416,17 @@ if (location.protocol !== 'problet:') {
 				if (options.signal && options.signal.aborted) throw options.signal.reason || new DOMException('Отменено', 'AbortError');
 				const r = await bridge('get', { rpId: pk.rpId, challenge: toB64(pk.challenge), allowCredentials: descriptors(pk.allowCredentials) });
 				if (r.error) throw fail(r);
-				return credential(r.ok, false);
+				return credential(r.ok, false, {});
 			};
 			// Платформенный ключ доступен; подсказка в поле логина (conditional mediation) не поддерживается: сайт покажет обычную кнопку входа
 			PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable = () => Promise.resolve(true);
 			PublicKeyCredential.isConditionalMediationAvailable = () => Promise.resolve(false);
+			// Общий список возможностей должен говорить то же самое: у Chromium в нём подсказка в поле логина есть, а платформенного ключа нет
+			const origCapabilities = PublicKeyCredential.getClientCapabilities;
+			if (origCapabilities) {
+				const supported = ['passkeyPlatformAuthenticator', 'userVerifyingPlatformAuthenticator', 'extension:credProps'];
+				PublicKeyCredential.getClientCapabilities = async () => Object.fromEntries(Object.keys(await origCapabilities.call(PublicKeyCredential)).map((k) => [k, supported.includes(k)]));
+			}
 		}.toString() + ')()');
 	} catch (e) { /* без этого сайт просто не увидит ключей доступа */ }
 }
