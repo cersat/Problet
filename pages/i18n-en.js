@@ -635,6 +635,7 @@
 		['Ключ 2FA или ссылка otpauth://. Пустое поле убирает код', '2FA key or otpauth:// link. An empty field removes the code'],
 		['Ключ 2FA сайт показывает рядом с QR-кодом, когда включаешь двухфакторный вход («ввести вручную»). С ним Problet сам считает одноразовые коды и подставляет их на сайте', 'A site shows the 2FA key next to the QR code when you turn on two-factor sign-in (“enter manually”). With it Problet computes the one-time codes itself and fills them in on the site'],
 		['Код 2FA: нажми, чтобы скопировать', '2FA code: click to copy'],
+		['Паролей: {}', 'Passwords: {}'],
 		['Код 2FA для {} скопирован', '2FA code for {} copied'],
 		['Ключ 2FA не подходит: нужны буквы A–Z и цифры 2–7 или ссылка otpauth://', 'This 2FA key does not fit: letters A–Z and digits 2–7 or an otpauth:// link are needed'],
 		['Ключ 2FA слишком длинный', 'The 2FA key is too long'],

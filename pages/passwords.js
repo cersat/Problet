@@ -41,6 +41,15 @@ function hostOf(origin) {
 	}
 }
 
+// Сайт для группы: www.сайт и сайт — один и тот же, как и при подстановке; схема и порт домен не меняют
+function siteOf(origin) {
+	try {
+		return new URL(origin).hostname.replace(/^www\./, '') || origin;
+	} catch (e) {
+		return origin;
+	}
+}
+
 async function refresh() {
 	st = await problet.pwStatus();
 	const gate = !st.unlocked;
@@ -96,6 +105,7 @@ function renderPending() {
 		info.append(el('b', '', hostOf(p.origin)), el('span', '', (p.update ? 'новый пароль для ' : '') + (p.username || 'без логина')));
 		row.append(info, btn(p.update ? 'Обновить' : 'Сохранить', async () => {
 			await problet.pwPendingSave(p.tabId);
+			openSites.add(siteOf(p.origin));
 			say('Сохранено');
 			await refresh();
 		}, 'primary'), btn('Не сохранять', async () => {
@@ -106,6 +116,11 @@ function renderPending() {
 	}
 }
 
+// Несколько паролей одного сайта собираются в группу. Раскрытые запоминаются, пока открыта страница;
+// при поиске раскрыто всё найденное, а что свернули — свёрнуто до следующей буквы запроса
+const openSites = new Set();
+const closedInSearch = new Set();
+
 function renderList() {
 	const words = $('search').value.toLowerCase().split(/\s+/).filter(Boolean);
 	const shown = items.filter((i) => words.every((w) => (i.origin + ' ' + i.username).toLowerCase().includes(w)));
@@ -115,16 +130,52 @@ function renderList() {
 		box.append(el('p', 'empty', items.length ? 'Ничего не найдено' : 'Паролей пока нет. Они появятся, когда ты войдёшь на сайте и нажмёшь на значок ключа в адресной строке'));
 		return;
 	}
-	for (const i of shown) box.append(itemRow(i));
+	const sites = new Map(); // сайт -> записи
+	for (const i of shown) {
+		const site = siteOf(i.origin);
+		if (!sites.has(site)) sites.set(site, []);
+		sites.get(site).push(i);
+	}
+	for (const site of [...sites.keys()].sort((a, b) => a.localeCompare(b))) {
+		const list = sites.get(site);
+		box.append(list.length > 1 ? groupBox(site, list, words.length > 0) : itemRow(list[0]));
+	}
 }
 
-function itemRow(i) {
-	const row = el('div', 'item');
+function groupBox(site, list, searching) {
+	const box = el('section', 'group');
+	const head = el('button', 'group-head');
+	head.type = 'button';
+	head.innerHTML = PROBLET_ICONS.icon('chevronRight', { size: 16 });
+	head.append(el('b', '', site), el('span', '', 'Паролей: ' + list.length));
+	const body = el('div', 'group-body');
+	const mixed = list.some((i) => i.origin !== list[0].origin); // http и https, порты, www: пароль подставляется только на своём адресе, поэтому он виден
+	for (const i of list) body.append(itemRow(i, { mixed }));
+	const show = (open) => {
+		head.setAttribute('aria-expanded', String(open));
+		body.classList.toggle('hidden', !open);
+	};
+	show(searching ? !closedInSearch.has(site) : openSites.has(site));
+	head.addEventListener('click', () => {
+		const open = body.classList.contains('hidden');
+		show(open);
+		if (searching) closedInSearch[open ? 'delete' : 'add'](site);
+		else openSites[open ? 'add' : 'delete'](site);
+	});
+	box.append(head, body);
+	return box;
+}
+
+// Строка записи. В группе сайт уже написан в заголовке: главным становится логин
+function itemRow(i, group) {
+	const row = el('div', 'item entry');
 	const info = el('div', 'info');
-	info.append(el('b', '', hostOf(i.origin)), el('span', '', i.username || 'без логина'));
+	if (group) {
+		info.append(el('b', '', i.username || 'без логина'));
+		if (group.mixed) info.append(el('span', '', i.origin));
+	} else info.append(el('b', '', hostOf(i.origin)), el('span', '', i.username || 'без логина'));
 	const pass = el('code', 'pass', '••••••••');
-	let shown = false;
-	const actions = el('div', 'actions');
+	const line = el('div', 'line'); // вторая строка: код 2FA и показанный пароль, чтобы не теснить сайт и логин
 	if (i.totp) {
 		const code = btn('', async () => {
 			await loadCodes();
@@ -134,18 +185,22 @@ function itemRow(i) {
 		code.title = 'Код 2FA: нажми, чтобы скопировать';
 		code.dataset.id = i.id;
 		code.append(el('span'), el('i'));
-		actions.append(code);
+		line.append(code);
 	}
+	let shown = false;
 	const show = btn('Показать', async () => {
 		if (shown) {
 			pass.textContent = '••••••••';
 			show.textContent = 'Показать';
+			info.after(pass);
 		} else {
 			pass.textContent = await problet.pwReveal(i.id);
 			show.textContent = 'Скрыть';
+			line.append(pass);
 		}
 		shown = !shown;
 	});
+	const actions = el('div', 'actions');
 	actions.append(show,
 		btn('Копировать', async () => {
 			await navigator.clipboard.writeText(await problet.pwReveal(i.id));
@@ -157,7 +212,7 @@ function itemRow(i) {
 			await problet.pwRemove(i.id);
 			await refresh();
 		}, 'danger'));
-	row.append(info, pass, actions);
+	row.append(info, pass, actions, line);
 	return row;
 }
 
@@ -245,7 +300,8 @@ $('change').addEventListener('submit', (e) => {
 $('add').addEventListener('submit', (e) => {
 	e.preventDefault();
 	run(async () => {
-		await problet.pwAdd({ origin: $('add-site').value.trim(), username: $('add-user').value, password: $('add-pass').value, totp: $('add-totp').value });
+		const added = await problet.pwAdd({ origin: $('add-site').value.trim(), username: $('add-user').value, password: $('add-pass').value, totp: $('add-totp').value });
+		openSites.add(siteOf(added.origin)); // новая запись не прячется в свёрнутой группе
 		$('add-site').value = '';
 		$('add-user').value = '';
 		$('add-pass').value = '';
@@ -256,6 +312,7 @@ $('add').addEventListener('submit', (e) => {
 });
 
 $('search').addEventListener('input', () => {
+	closedInSearch.clear();
 	renderList();
 	paintCodes();
 });

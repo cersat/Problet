@@ -895,28 +895,127 @@ body.passwords .item .info {
 	min-width: 0;
 }
 
-body.passwords .item .info span {
-	color: var(--muted);
-	overflow: hidden;
-	text-overflow: ellipsis;
+body.passwords .item .info b, body.passwords .item .info span {
+	overflow-wrap: anywhere;
 }
 
-body.passwords .item .pass {
-	min-width: 90px;
-	max-width: 200px;
-	overflow: hidden;
-	text-overflow: ellipsis;
+body.passwords .item .info span {
+	color: var(--muted);
+}
+
+/* Запись: сайт и логин, скрытый пароль, кнопки; ниже — код 2FA и показанный пароль */
+body.passwords .entry {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto auto;
+	gap: 8px 12px;
+}
+
+body.passwords .entry .line {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 12px;
+	grid-column: 1 / -1;
+}
+
+body.passwords .entry .actions {
+	grid-column: 3;
+}
+
+body.passwords .entry .line:empty {
+	display: none;
+}
+
+body.passwords .entry .pass {
+	min-width: 0;
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
 	user-select: text;
 }
 
+body.passwords .item.editing {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+body.passwords .item.editing .info {
+	flex-basis: 100%;
+}
+
 body.passwords .item.editing input {
-	flex: 1;
+	flex: 1 1 140px;
 	min-width: 0;
 }
 
 body.passwords .actions {
 	display: flex;
+	flex-wrap: wrap;
 	gap: 6px;
+}
+
+body.passwords .group-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	padding: 12px 4px;
+	border: 0;
+	border-bottom: 1px solid var(--border);
+	border-radius: 8px;
+	background: none;
+	text-align: left;
+}
+
+body.passwords .group-head:hover {
+	background: var(--surface);
+}
+
+body.passwords .group-head svg {
+	flex: none;
+	transition: transform 0.15s;
+}
+
+body.passwords .group-head[aria-expanded=true] svg {
+	transform: rotate(90deg);
+}
+
+body.passwords .group-head b {
+	flex: 1;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+body.passwords .group-head span {
+	flex: none;
+	color: var(--muted);
+}
+
+body.passwords .group-body {
+	padding-left: 24px;
+}
+
+@media (max-width: 760px) {
+	body.passwords #list {
+		padding-left: 0;
+		padding-right: 0;
+	}
+
+	body.passwords .entry {
+		grid-template-columns: minmax(0, 1fr) auto;
+	}
+
+	body.passwords .entry .line, body.passwords .entry .actions {
+		grid-column: 1 / -1;
+	}
+
+	body.passwords .entry .line {
+		order: 1;
+	}
+
+	body.passwords .entry .actions {
+		order: 2;
+	}
 }
 
 body.passwords .empty {
