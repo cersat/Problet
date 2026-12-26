@@ -4,6 +4,7 @@ for (const b of document.querySelectorAll('.cancel')) b.addEventListener('click'
 async function show() {
 	const o = await problet.pwFillOptions();
 	if (!o) return problet.panelClose();
+	if (o.otp) $('lock-note').textContent = 'Хранилище закрыто. Введи мастер-пароль, чтобы подставить код 2FA';
 	$('lock').hidden = o.unlocked;
 	$('pick').hidden = !o.unlocked;
 	if (!o.unlocked) {
@@ -12,7 +13,7 @@ async function show() {
 	}
 	if (o.gen) return showGenerated(o);
 	if (!o.items.length) return problet.panelClose();
-	$('title').textContent = o.templates ? 'Подставить логин?' : 'Подставить пароль?';
+	$('title').textContent = o.otp ? 'Подставить код 2FA?' : o.templates ? 'Подставить логин?' : 'Подставить пароль?';
 	$('site').textContent = (o.templates ? 'Создание аккаунта на ' : 'Сайт: ') + o.host;
 	$('items').textContent = '';
 	for (const it of o.items) {

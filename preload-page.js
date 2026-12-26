@@ -176,6 +176,8 @@ if (location.protocol === 'problet:' && !isToolbar) {
 		passkeyList: () => call('passkey:list'),
 		passkeyRemove: (id) => call('passkey:remove', id),
 		pwReveal: (id) => call('pw:reveal', id),
+		pwTotpSecret: (id) => call('pw:totp-secret', id),
+		pwTotpCodes: () => call('pw:totp-codes'),
 		pwChangeMaster: (oldMaster, newMaster) => call('pw:change-master', oldMaster, newMaster),
 		pwFillOptions: () => call('pw:fill-options'),
 		pwFillPick: (i) => call('pw:fill-pick', i),
@@ -275,6 +277,11 @@ if (location.protocol === 'problet:' && !isToolbar) {
 		offlineSaveAll: () => call('offline:save-all'),
 		openDownload: (id) => call('downloads:open', id),
 		showDownload: (id) => call('downloads:show', id),
+		taskList: () => call('tasks:list'),
+		taskGo: (id) => call('tasks:go', id),
+		pauseDownload: (id) => call('downloads:pause', id),
+		resumeDownload: (id) => call('downloads:resume', id),
+		retryDownload: (id) => call('downloads:retry', id),
 		cancelDownload: (id) => call('downloads:cancel', id),
 		removeDownload: (id) => call('downloads:remove', id),
 		clearDownloads: () => call('downloads:clear'),
@@ -1336,8 +1343,30 @@ if (location.protocol !== 'problet:' && window === window.top) {
 			filled = entry.password;
 		}
 	});
+	// Поле одноразового кода: по autocomplete="one-time-code" или по названию. Код карты (CVC) и промокод сюда не попадают
+	const OTP_WORD = /(^|[^a-z])(otp|totp|2fa|mfa|tfa)([^a-z]|$)|one.?time|two.?factor|(auth|authentication|authenticator|verification|verify|2.?step)[-_ ]?(code|pin)|одноразов|код (подтверждения|из приложения|аутентификации)/i;
+	const isOtp = (el) => {
+		if (!['text', 'tel', 'number', 'password', ''].includes(el.type) || !visible(el) || el.disabled || el.readOnly || /cc-csc/i.test(el.autocomplete)) return false;
+		if (/one-time-code/i.test(el.autocomplete)) return true;
+		return OTP_WORD.test([el.name, el.id, el.placeholder, el.getAttribute('aria-label') || ''].join(' | ').replace(/([a-z])([A-Z])/g, '$1 $2'));
+	};
+	let otpField = null;
+	ipcRenderer.on('pw:fill-otp', (_e, code) => {
+		const el = otpField;
+		if (!el || !document.contains(el) || !/^\d{6,8}$/.test(code)) return;
+		if (el.type === 'password') filled = code; // не предлагать сохранить код как новый пароль
+		if (el.maxLength !== 1) return setValue(el, code);
+		// Шесть отдельных клеточек: по цифре в каждую
+		const cells = [...(el.form || document).querySelectorAll('input')].filter((x) => x.maxLength === 1 && x.type === el.type && visible(x) && !x.disabled);
+		if (cells.length === code.length) cells.forEach((x, i) => setValue(x, code[i]));
+	});
 	const onUserFocus = (e) => {
 		const el = e.target;
+		if (isField(el) && e.isTrusted && navigator.userActivation.isActive && isOtp(el)) {
+			otpField = el;
+			ipcRenderer.send('pw:need-otp');
+			return;
+		}
 		// Только настоящее нажатие человека, не скрипт страницы
 		const f = isField(el) && e.isTrusted && navigator.userActivation.isActive ? fieldsFor(el) : null;
 		if (!f) return;

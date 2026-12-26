@@ -63,6 +63,7 @@ async function refresh() {
 	items = await problet.pwList();
 	renderPending();
 	renderList();
+	if (items.some((i) => i.totp)) await loadCodes();
 	await renderKeys();
 }
 
@@ -124,6 +125,17 @@ function itemRow(i) {
 	const pass = el('code', 'pass', '••••••••');
 	let shown = false;
 	const actions = el('div', 'actions');
+	if (i.totp) {
+		const code = btn('', async () => {
+			await loadCodes();
+			await navigator.clipboard.writeText(codes.get(i.id).code);
+			say('Код 2FA для ' + hostOf(i.origin) + ' скопирован');
+		}, 'otp');
+		code.title = 'Код 2FA: нажми, чтобы скопировать';
+		code.dataset.id = i.id;
+		code.append(el('span'), el('i'));
+		actions.append(code);
+	}
 	const show = btn('Показать', async () => {
 		if (shown) {
 			pass.textContent = '••••••••';
@@ -149,8 +161,32 @@ function itemRow(i) {
 	return row;
 }
 
+// Коды 2FA: главный процесс считает их, когда прежние истекли, а страница раз в секунду двигает кружок оставшегося времени
+let codes = new Map(); // id -> { code, until, period }
+async function loadCodes() {
+	codes = new Map((await problet.pwTotpCodes()).map((c) => [c.id, c]));
+	paintCodes();
+}
+
+function paintCodes() {
+	for (const b of document.querySelectorAll('.otp')) {
+		const c = codes.get(b.dataset.id);
+		if (!c) continue;
+		const half = Math.ceil(c.code.length / 2);
+		b.firstChild.textContent = c.code.slice(0, half) + ' ' + c.code.slice(half);
+		b.lastChild.style.setProperty('--left', String(Math.max(0, Math.min(1, (c.until - Date.now()) / c.period))));
+	}
+}
+
+setInterval(() => {
+	if (document.hidden || !document.querySelector('.otp')) return;
+	if ([...codes.values()].some((c) => c.until <= Date.now())) loadCodes().catch(() => run(refresh)); // хранилище заперлось: покажем ввод мастер-пароля
+	else paintCodes();
+}, 1000);
+
 async function edit(row, i) {
 	const pass = await problet.pwReveal(i.id);
+	const secret = i.totp ? await problet.pwTotpSecret(i.id) : '';
 	row.textContent = '';
 	row.classList.add('editing');
 	const user = el('input');
@@ -161,8 +197,13 @@ async function edit(row, i) {
 	pw.type = 'text';
 	pw.value = pass;
 	pw.placeholder = 'Пароль';
-	row.append(el('div', 'info', hostOf(i.origin)), user, pw, btn('Сохранить', async () => {
-		await problet.pwUpdate(i.id, { username: user.value, password: pw.value });
+	const otp = el('input');
+	otp.type = 'text';
+	otp.value = secret;
+	otp.placeholder = 'Ключ 2FA';
+	otp.title = 'Ключ 2FA или ссылка otpauth://. Пустое поле убирает код';
+	row.append(el('div', 'info', hostOf(i.origin)), user, pw, otp, btn('Сохранить', async () => {
+		await problet.pwUpdate(i.id, { username: user.value, password: pw.value, totp: otp.value });
 		say('Сохранено');
 		await refresh();
 	}, 'primary'), btn('Отмена', refresh));
@@ -204,16 +245,20 @@ $('change').addEventListener('submit', (e) => {
 $('add').addEventListener('submit', (e) => {
 	e.preventDefault();
 	run(async () => {
-		await problet.pwAdd({ origin: $('add-site').value.trim(), username: $('add-user').value, password: $('add-pass').value });
+		await problet.pwAdd({ origin: $('add-site').value.trim(), username: $('add-user').value, password: $('add-pass').value, totp: $('add-totp').value });
 		$('add-site').value = '';
 		$('add-user').value = '';
 		$('add-pass').value = '';
+		$('add-totp').value = '';
 		say('Добавлено');
 		await refresh();
 	});
 });
 
-$('search').addEventListener('input', renderList);
+$('search').addEventListener('input', () => {
+	renderList();
+	paintCodes();
+});
 
 // Хранилище могло запереться само по таймеру: перепроверяем, когда вкладку снова открывают
 window.addEventListener('focus', () => run(refresh));

@@ -112,7 +112,7 @@ module.exports = {
 		let s = await api(`w.problet.setSettings({ containers: [{ id: 'work1', name: 'Работа', color: 'red' }, { id: 'home2', name: 'Дом', color: 'nocolor' }] })`);
 		t.check('контейнеры сохраняются, неизвестный цвет становится синим', JSON.stringify(s.containers) === JSON.stringify([{ id: 'work1', name: 'Работа', color: 'red' }, { id: 'home2', name: 'Дом', color: 'blue' }]), s.containers);
 		api = await settingsApi();
-		const rows = await b.fe(`(() => { const list = d.getElementById('container-list'); return { rows: [...list.querySelectorAll('.data-row input[type=text]')].map((x) => x.value), empty: d.getElementById('container-empty').classList.contains('hidden') }; })()`);
+		const rows = await b.fe(`(() => { const list = d.getElementById('container-list'); return { rows: [...list.querySelectorAll('.data-row .what input[type=text]')].map((x) => x.value), empty: d.getElementById('container-empty').classList.contains('hidden') }; })()`);
 		t.check('в настройках список контейнеров', JSON.stringify(rows.rows) === '["Работа","Дом"]' && rows.empty, rows);
 
 		// Обычная вкладка ставит свою куку

@@ -1,0 +1,94 @@
+#total {
+	color: var(--muted);
+}
+
+.task {
+	display: grid;
+	grid-template-columns: 1fr 110px 110px;
+	align-items: start;
+	gap: 12px;
+	padding: 9px 12px;
+	border-bottom: 1px solid var(--border);
+}
+
+#head {
+	color: var(--muted);
+	font-size: 13px;
+}
+
+#head button {
+	padding: 0;
+	border: none;
+	background: none;
+	color: var(--muted);
+	font: inherit;
+	cursor: pointer;
+}
+
+#head button.on {
+	color: var(--accent);
+}
+
+.num {
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+}
+
+.who {
+	min-width: 0;
+}
+
+.one {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 22px;
+	min-width: 0;
+}
+
+.one svg {
+	flex: none;
+	color: var(--muted);
+}
+
+.one .name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.one a.name {
+	color: var(--text);
+	cursor: pointer;
+}
+
+.one a.name:hover {
+	color: var(--accent);
+}
+
+.one .sub, .shared {
+	flex: none;
+	max-width: 45%;
+	overflow: hidden;
+	color: var(--faint);
+	font-size: 12px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.shared {
+	max-width: none;
+	margin-bottom: 2px;
+	color: var(--muted);
+	white-space: normal;
+}
+
+#idle {
+	margin-top: 14px;
+	color: var(--muted);
+	font-size: 13px;
+}
+
+#idle div {
+	margin-bottom: 4px;
+}

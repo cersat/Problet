@@ -5,6 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const totp = require('./totp');
 
 const KDF = { N: 32768, r: 8, p: 1 };
 const MIN_MASTER = 8;
@@ -160,31 +161,45 @@ function changeMaster(oldMaster, newMaster) {
 
 const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
 
-// Запись без пароля: список для страницы управления
-const view = (e) => ({ id: e.id, origin: e.origin, username: e.username, created: e.created, updated: e.updated });
+// Запись без пароля: список для страницы управления. totp — есть ли код 2FA (сам секрет наружу не идёт)
+const view = (e) => ({ id: e.id, origin: e.origin, username: e.username, created: e.created, updated: e.updated, totp: !!e.totp });
+
+// Секрет кода 2FA: пустая строка убирает его. У секрета своё время изменения (totpAt), отдельно от пароля:
+// по нему синхронизация отличает «код убрали» от «запись прошла через старую версию, которая кодов не знает»
+function setTotp(e, input) {
+	const next = totp.normalize(input);
+	if (next === (e.totp || '')) return false;
+	if (next) e.totp = next;
+	else delete e.totp;
+	e.totpAt = Date.now();
+	return true;
+}
 
 function list() {
 	need();
 	return items.map(view).sort((a, b) => a.origin.localeCompare(b.origin) || a.username.localeCompare(b.username));
 }
 
-// Одинаковые сайт и логин считаются одной записью: пароль в ней обновляется
-function add({ origin, username, password }) {
+// Одинаковые сайт и логин считаются одной записью: пароль в ней обновляется. Код 2FA меняется, только если передан
+function add({ origin, username, password, totp: secret }) {
 	need();
 	origin = str(origin, 300);
 	username = str(username, 300);
 	password = str(password, 1000);
 	if (!origin || !password) throw new Error('Нужны адрес сайта и пароль');
+	if (secret) totp.parse(secret); // ошибка в ключе — до любых изменений
 	const now = Date.now();
 	const same = items.find((e) => e.origin === origin && e.username === username);
 	if (same) {
+		if (same.password !== password) same.updated = now;
 		same.password = password;
-		same.updated = now;
+		if (secret) setTotp(same, secret);
 		save();
 		return view(same);
 	}
 	if (items.length >= LIMIT) throw new Error('Слишком много записей');
 	const entry = { id: crypto.randomUUID(), origin, username, password, created: now, updated: now };
+	if (secret) setTotp(entry, secret);
 	items.push(entry);
 	save();
 	return view(entry);
@@ -194,13 +209,14 @@ function update(id, patch) {
 	need();
 	const e = items.find((x) => x.id === id);
 	if (!e) throw new Error('Запись не найдена');
+	if (patch.password !== undefined && !patch.password) throw new Error('Пароль не может быть пустым');
+	if (patch.totp) totp.parse(patch.totp);
+	const before = [e.origin, e.username, e.password].join('\n');
 	if (patch.username !== undefined) e.username = str(patch.username, 300);
-	if (patch.password !== undefined) {
-		if (!patch.password) throw new Error('Пароль не может быть пустым');
-		e.password = str(patch.password, 1000);
-	}
+	if (patch.password !== undefined) e.password = str(patch.password, 1000);
 	if (patch.origin !== undefined && patch.origin) e.origin = str(patch.origin, 300);
-	e.updated = Date.now();
+	if (patch.totp !== undefined) setTotp(e, patch.totp);
+	if ([e.origin, e.username, e.password].join('\n') !== before) e.updated = Date.now(); // смена одного кода не делает старый пароль «свежее» при синхронизации
 	save();
 	return view(e);
 }
@@ -218,17 +234,31 @@ function reveal(id) {
 	return e.password;
 }
 
+// Секрет кода 2FA для правки записи
+function revealTotp(id) {
+	need();
+	const e = items.find((x) => x.id === id);
+	if (!e) throw new Error('Запись не найдена');
+	return e.totp || '';
+}
+
+// Текущие коды всех записей для страницы паролей. Она спрашивает их сама, раз в полминуты, поэтому автоблокировку это не откладывает
+function totpCodes() {
+	need(true);
+	return items.filter((e) => e.totp).map((e) => ({ id: e.id, ...totp.codeAt(e.totp) }));
+}
+
 // Для подстановки на странице: записи именно этого адреса (схема, хост и порт), с паролями
 function forOrigin(origin) {
 	if (!key) return [];
 	touch();
 	const norm = (o) => String(o).replace('//www.', '//'); // www.сайт и сайт считаем одним сайтом
-	return items.filter((e) => norm(e.origin) === norm(origin)).sort((a, b) => b.updated - a.updated).map((e) => ({ username: e.username, password: e.password }));
+	return items.filter((e) => norm(e.origin) === norm(origin)).sort((a, b) => b.updated - a.updated).map((e) => ({ username: e.username, password: e.password, ...(e.totp ? { code: totp.codeAt(e.totp).code } : {}) }));
 }
 
-// Уже есть такая запись с тем же паролем? Тогда сохранять незачем
-function has(origin, username, password) {
-	return items.some((e) => e.origin === origin && e.username === username && e.password === password);
+// Уже есть такая запись с тем же паролем (и тем же кодом 2FA, если он передан)? Тогда сохранять незачем
+function has(origin, username, password, secret) {
+	return items.some((e) => e.origin === origin && e.username === username && e.password === password && (!secret || e.totp === secret));
 }
 
 function hasLogin(origin, username) {
@@ -254,6 +284,22 @@ function mergePasskey(raw) {
 	return true;
 }
 
+// Код 2FA из аккаунта: побеждает более позднее изменение, в том числе удаление кода. Запись без totpAt пришла от версии
+// без кодов (или кода в ней не было никогда): свой секрет от неё не страдает
+function mergeTotp(e, raw) {
+	if (!Number.isFinite(raw.totpAt) || raw.totpAt <= (e.totpAt || 0)) return false;
+	let next = '';
+	try {
+		next = totp.normalize(raw.totp);
+	} catch (err) {
+		return false; // испорченный секрет не заменяет рабочий
+	}
+	if (next) e.totp = next;
+	else delete e.totp;
+	e.totpAt = raw.totpAt;
+	return true;
+}
+
 function merge(incoming) {
 	need(true);
 	let changed = false;
@@ -275,8 +321,11 @@ function merge(incoming) {
 				same.updated = updated;
 				changed = true;
 			}
+			if (mergeTotp(same, raw)) changed = true;
 		} else if (items.length < LIMIT) {
-			items.push({ id: crypto.randomUUID(), origin, username, password, created: Number.isFinite(raw.created) ? raw.created : updated, updated });
+			const entry = { id: crypto.randomUUID(), origin, username, password, created: Number.isFinite(raw.created) ? raw.created : updated, updated };
+			mergeTotp(entry, raw);
+			items.push(entry);
 			changed = true;
 		}
 	}
@@ -333,4 +382,4 @@ function snapshot() {
 	return [...items.map((e) => ({ ...e })), ...passkeys.map((k) => ({ ...k, passkey: true }))];
 }
 
-module.exports = { passkeyList, passkeysFor, passkeyAdd, passkeyUsed, passkeyRemove, snapshot, merge, verify, all, init, exists, isUnlocked, create, unlock, lock, setAutoLock, changeMaster, list, add, update, remove, reveal, forOrigin, has, hasLogin, MIN_MASTER };
+module.exports = { passkeyList, passkeysFor, passkeyAdd, passkeyUsed, passkeyRemove, snapshot, merge, verify, all, init, exists, isUnlocked, create, unlock, lock, setAutoLock, changeMaster, list, add, update, remove, reveal, revealTotp, totpCodes, forOrigin, has, hasLogin, MIN_MASTER };

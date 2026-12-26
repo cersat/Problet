@@ -1,17 +1,22 @@
-// Пароли в CSV (столбцы как у Chrome: name,url,username,password,note). Читает и выгрузки других браузеров и менеджеров.
+// Пароли в CSV (столбцы как у Chrome: name,url,username,password,note; если есть коды 2FA — ещё OTPAuth, как у «Паролей» Apple). Читает и выгрузки других браузеров и менеджеров.
+
+const totp = require('./totp');
 
 const HEAD = ['name', 'url', 'username', 'password', 'note'];
 
 const cell = (s) => '"' + String(s == null ? '' : s).replace(/"/g, '""') + '"';
 
 function toCsv(entries) {
-	const lines = [HEAD.join(',')];
+	const withTotp = entries.some((e) => e.totp);
+	const lines = [(withTotp ? [...HEAD, 'OTPAuth'] : HEAD).join(',')];
 	for (const e of entries) {
 		let name = e.origin;
 		try {
 			name = new URL(e.origin).hostname;
 		} catch (err) { /* оставляем адрес как есть */ }
-		lines.push([name, e.origin, e.username, e.password, ''].map(cell).join(','));
+		const row = [name, e.origin, e.username, e.password, ''];
+		if (withTotp) row.push(e.totp ? totp.toUri(e.totp, name + (e.username ? ':' + e.username : '')) : '');
+		lines.push(row.map(cell).join(','));
 	}
 	return lines.join('\r\n') + '\r\n';
 }
@@ -58,9 +63,10 @@ const ALIASES = {
 	url: ['url', 'login_uri', 'origin', 'website', 'site'],
 	username: ['username', 'login_username', 'user', 'login', 'email'],
 	password: ['password', 'login_password', 'pass'],
+	totp: ['otpauth', 'login_totp', 'totp', 'otp', 'otpurl'],
 };
 
-// Возвращает [{ url, username, password }]; бросает ошибку, если это не файл с паролями
+// Возвращает [{ url, username, password, totp }]; бросает ошибку, если это не файл с паролями
 function parse(text) {
 	const rows = parseRows(String(text));
 	if (!rows.length) throw new Error('Файл пустой');
@@ -72,6 +78,7 @@ function parse(text) {
 		url: (r[col.url] || '').trim(),
 		username: col.username >= 0 ? r[col.username] || '' : '',
 		password: r[col.password] || '',
+		totp: col.totp >= 0 ? (r[col.totp] || '').trim() : '',
 	}));
 }
 

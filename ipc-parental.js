@@ -113,6 +113,7 @@ module.exports = function (m) {
 	});
 
 	function restartApp() {
+		m.parkDownloads();
 		store.flush();
 		if (process.env.APPIMAGE) updater.restartAppImage();
 		else {

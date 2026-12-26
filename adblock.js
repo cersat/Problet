@@ -252,6 +252,8 @@ function localRedirect(details) {
 // Проверка главного документа до всего остального (родительский контроль): вернёт адрес, куда отправить вместо него
 let gate = null;
 const setGate = (fn) => { gate = fn; };
+let wrongSession = null;
+const setSessionGate = (fn) => { wrongSession = fn; }; // страница привязана к другому контейнеру: запрос из этой сессии не уходит
 let addonRules = null;
 const setAddonRules = (fn) => { addonRules = fn; }; // правила сетевых запросов аддонов идут раньше блокировщика
 
@@ -275,6 +277,10 @@ function start(session, store) {
 				callback({ redirectURL: to });
 				return;
 			}
+		}
+		if (details.resourceType === 'mainFrame' && wrongSession && wrongSession(details)) {
+			callback({ cancel: true });
+			return;
 		}
 		if (details.resourceType === 'mainFrame') {
 			const to = localRedirect(details);
@@ -404,4 +410,4 @@ function siteCss(host, custom = '') {
 
 const blockedCount = () => blocked;
 
-module.exports = { setAddonRules, setGate, localRedirect, allowInsecure, httpsRedirect, httpsFallback, isCustomBlocked, insecureRedirect, observe, isYoutubeHost, COSMETIC_CSS, COOKIE_CSS, siteCss, isSiteOff, customHideFor, blockedResponse, start, load, isBlocked, isBlockedHost, blockedCount };
+module.exports = { setAddonRules, setGate, setSessionGate, localRedirect, allowInsecure, httpsRedirect, httpsFallback, isCustomBlocked, insecureRedirect, observe, isYoutubeHost, COSMETIC_CSS, COOKIE_CSS, siteCss, isSiteOff, customHideFor, blockedResponse, start, load, isBlocked, isBlockedHost, blockedCount };

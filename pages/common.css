@@ -849,8 +849,30 @@ body.passwords input:focus {
 
 body.passwords .add-row {
 	display: grid;
-	grid-template-columns: 1.3fr 1fr 1fr auto;
+	grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr) auto;
 	gap: 8px;
+}
+
+body.passwords #add-totp {
+	grid-column: 1 / -1;
+}
+
+body.passwords .otp {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	height: 30px;
+	padding: 0 10px;
+	font-family: monospace;
+	font-size: 15px;
+}
+
+body.passwords .otp i {
+	width: 14px;
+	height: 14px;
+	flex: none;
+	border-radius: 50%;
+	background: conic-gradient(var(--accent) calc(var(--left, 1) * 360deg), var(--border) 0);
 }
 
 body.passwords #search {
@@ -1134,6 +1156,9 @@ dialog textarea { display: block; width: 100%; margin-top: 5px; padding: 8px; bo
 .data-row .acts { display: flex; gap: 8px; flex: none; flex-wrap: wrap; justify-content: flex-end; }
 #ext-list .data-row:first-of-type { border-top: 1px solid var(--border); padding-top: 10px; }
 .data-row.webapp .what input[type=text] { width: 100%; max-width: 360px; font-weight: 600; }
+.data-row.container-row { flex-wrap: wrap; }
+.data-row.container-row input.sites { flex: 1 0 100%; }
+.data-row.container-row input.bad { border-color: var(--danger); }
 
 /* Свой акцентный цвет: кружок с палитрой */
 .swatch.own { position: relative; cursor: pointer; }

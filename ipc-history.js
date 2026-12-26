@@ -44,20 +44,20 @@ module.exports = function (m) {
 		const d = m.downloads.find((x) => x.id === id && x.path);
 		if (d && fs.existsSync(d.path)) shell.showItemInFolder(d.path);
 	});
-	m.handle('downloads:cancel', (id) => {
-		const d = m.downloads.find((x) => x.id === id);
-		if (d && d.item) d.item.cancel();
-	});
+	m.handle('downloads:pause', (id) => m.pauseDownload(id));
+	m.handle('downloads:resume', (id) => m.resumeDownload(id));
+	m.handle('downloads:cancel', (id) => m.cancelDownload(id));
+	m.handle('downloads:retry', (id) => m.retryDownload(id));
 	m.handle('downloads:remove', (id) => {
+		m.cancelDownload(id);
 		const i = m.downloads.findIndex((x) => x.id === id);
 		if (i < 0) return;
-		if (m.downloads[i].item) m.downloads[i].item.cancel();
 		m.downloads.splice(i, 1);
 		m.persistDownloads();
 		m.notifyDownloads();
 	});
 	m.handle('downloads:clear', () => {
-		for (let i = m.downloads.length - 1; i >= 0; i--) if (m.downloads[i].state !== 'progressing') m.downloads.splice(i, 1);
+		for (let i = m.downloads.length - 1; i >= 0; i--) if (!m.isUnfinished(m.downloads[i])) m.downloads.splice(i, 1);
 		m.persistDownloads();
 	});
 

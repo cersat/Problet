@@ -35,6 +35,16 @@ function button(text, onClick, cls) {
 	return b;
 }
 
+const LIVE = ['progressing', 'paused', 'interrupted'];
+const STATE_TEXT = { paused: 'Приостановлено', interrupted: 'Связь прервалась', cancelled: 'Отменено', failed: 'Не удалось скачать' };
+
+function subText(d) {
+	if (d.state === 'done') return d.missing ? 'Файл удалён или перемещён' : 'Готово · ' + size(d.total);
+	const amount = d.total ? size(d.received) + ' из ' + size(d.total) : size(d.received);
+	if (d.state === 'progressing') return amount;
+	return STATE_TEXT[d.state] + (LIVE.includes(d.state) ? ' · ' + amount : '');
+}
+
 function row(d) {
 	const el = document.createElement('div');
 	el.className = 'item download';
@@ -42,37 +52,44 @@ function row(d) {
 	info.className = 'info';
 	const name = document.createElement('span');
 	name.className = 'title';
+	name.setAttribute('translate', 'no');
 	name.textContent = d.name;
 	const sub = document.createElement('span');
 	sub.className = 'url';
-	if (d.state === 'progressing') {
-		sub.textContent = d.total ? size(d.received) + ' из ' + size(d.total) : size(d.received);
-	} else if (d.state === 'done') {
-		sub.textContent = d.missing ? 'Файл удалён или перемещён' : 'Готово · ' + size(d.total);
-	} else {
-		sub.textContent = d.state === 'cancelled' ? 'Отменено' : 'Не удалось скачать';
-	}
 	info.append(name, sub);
-	if (d.state === 'progressing') {
+	let fill = null;
+	if (LIVE.includes(d.state)) {
 		const bar = document.createElement('div');
 		bar.className = 'bar';
-		const fill = document.createElement('i');
-		fill.style.width = (d.total ? Math.min(100, (d.received / d.total) * 100) : 100) + '%';
-		if (!d.total) fill.className = 'indeterminate';
+		fill = document.createElement('i');
 		bar.append(fill);
 		info.append(bar);
 	}
 	el.append(info);
-	if (d.state === 'progressing') {
-		el.append(button('Отмена', () => problet.cancelDownload(d.id)));
+	const refreshed = (p) => p.then(refresh);
+	if (d.state === 'progressing') el.append(button('Пауза', () => refreshed(problet.pauseDownload(d.id))));
+	if (d.state === 'paused' || d.state === 'interrupted') el.append(button('Продолжить', () => refreshed(problet.resumeDownload(d.id))));
+	if (LIVE.includes(d.state)) {
+		el.append(button('Отмена', () => refreshed(problet.cancelDownload(d.id))));
 	} else {
 		if (d.state === 'done' && !d.missing) {
 			el.append(button('Открыть', () => problet.openDownload(d.id)), button('В папке', () => problet.showDownload(d.id)));
 		}
-		el.append(button(PROBLET_ICONS.icon('close', { size: 16 }), () => problet.removeDownload(d.id).then(refresh), 'icon-btn always'));
+		if (d.retry) el.append(button('Повторить загрузку', () => refreshed(problet.retryDownload(d.id))));
+		el.append(button(PROBLET_ICONS.icon('close', { size: 16 }), () => refreshed(problet.removeDownload(d.id)), 'icon-btn always'));
 	}
-	return el;
+	// Ход загрузки меняется каждую секунду: обновляем только цифры и полоску, иначе кнопка исчезала бы прямо под нажатием
+	const update = (x) => {
+		sub.textContent = subText(x);
+		if (!fill) return;
+		fill.style.width = (x.total ? Math.min(100, (x.received / x.total) * 100) : 100) + '%';
+		fill.className = !x.total && x.state === 'progressing' ? 'indeterminate' : '';
+	};
+	update(d);
+	return { el, update };
 }
+
+const rows = new Map(); // id -> { key, el, update }
 
 async function refresh() {
 	let items;
@@ -84,15 +101,27 @@ async function refresh() {
 	const sig = JSON.stringify(items);
 	if (sig === last) return;
 	last = sig;
-	list.textContent = '';
-	if (!items.length) {
+	const els = [];
+	const seen = new Set();
+	for (const d of items) {
+		seen.add(d.id);
+		const key = [d.name, d.state, d.retry, d.missing].join('|');
+		let r = rows.get(d.id);
+		if (r && r.key === key) r.update(d);
+		else {
+			r = { key, ...row(d) };
+			rows.set(d.id, r);
+		}
+		els.push(r.el);
+	}
+	for (const id of rows.keys()) if (!seen.has(id)) rows.delete(id);
+	if (!els.length) {
 		const empty = document.createElement('p');
 		empty.className = 'empty';
 		empty.textContent = 'Загрузок пока нет';
-		list.append(empty);
-		return;
+		els.push(empty);
 	}
-	for (const d of items) list.append(row(d));
+	if (els.length !== list.children.length || els.some((x, i) => x !== list.children[i])) list.replaceChildren(...els);
 }
 
 document.getElementById('clear').addEventListener('click', async () => {

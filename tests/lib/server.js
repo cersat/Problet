@@ -19,6 +19,12 @@ const ROUTES = {
 	'/signup2': () => page('Регистрация 2', '<form><input id="em" type="email" name="email"><input id="fn" name="name"><input id="pw" type="password" name="password"><button>OK</button></form>'),
 	'/signup3': () => page('Регистрация 3', '<form id="f"><input id="un" name="username"><input id="em" type="email" name="email"><input id="pw" type="password" name="password" autocomplete="new-password"><input id="pw2" type="password" name="confirm"><button>OK</button></form>'),
 	'/loose': () => page('Без формы', '<input id="l" name="login"><input id="pw" type="password" name="password"><button id="go" onclick="document.title=\'нажато\'">Войти</button>'),
+	// Второй шаг входа: одно поле кода, шесть клеточек и поля, похожие на код, но не код
+	'/otp': () => page('Код', '<form id="f"><input id="code" type="tel" name="app_otp" autocomplete="one-time-code"><button>OK</button></form>'),
+	'/otp6': () => page('Код 6', '<form id="f">' + [0, 1, 2, 3, 4, 5].map((i) => '<input class="c" id="c' + i + '" name="totpPin' + i + '" maxlength="1" size="1">').join('') + '</form>'),
+	'/pay': () => page('Оплата', '<form><input id="cvc" name="security_code" autocomplete="cc-csc"><input id="promo" name="promo_code" placeholder="Промокод"><input id="lap" name="laptop"></form>'),
+	// Четыре цветных квадрата 100×100 с угла страницы: по ним видно, тот ли кусок попал на скриншот
+	'/colors': () => page('Цвета', '<style>html,body{margin:0;background:#fff}i{position:absolute;width:100px;height:100px}</style><i style="left:0;top:0;background:#f00"></i><i style="left:100px;top:0;background:#0f0"></i><i style="left:0;top:100px;background:#00f"></i><i style="left:100px;top:100px;background:#000"></i>'),
 	'/dark': () => page('Тёмная', '<style>html,body{background:#111;color:#eee}</style><p>тёмный сайт</p>'),
 	'/light': () => page('Светлая', '<style>html,body{background:#fff;color:#111}</style><p>светлый сайт</p>'),
 	'/sound': () => page('Звук', '<p>тишина</p>'),

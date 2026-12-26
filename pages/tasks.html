@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ru">
+<head>
+	<meta charset="utf-8">
+	<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src * data:">
+	<script src="i18n-en.js"></script>
+	<script src="i18n.js"></script>
+	<script src="icons.js"></script>
+	<title>Диспетчер задач</title>
+	<link rel="stylesheet" href="theme.css">
+	<link rel="stylesheet" href="common.css">
+	<link rel="stylesheet" href="tasks.css">
+</head>
+<body class="list-page">
+	<main>
+		<header>
+			<h1>Диспетчер задач</h1>
+			<span id="total"></span>
+		</header>
+		<div id="head" class="task">
+			<span class="who">Кто занимает</span>
+			<button id="by-memory" class="num">Память</button>
+			<button id="by-cpu" class="num">Процессор</button>
+		</div>
+		<div id="list"></div>
+		<div id="idle"></div>
+		<p class="hint" id="note-shared">Система считает память и процессор на процесс. Если в одном процессе живут несколько вкладок или расширений, цифра у них общая. Скрипты расширений и аддонов, которые работают на страницах, входят в строку самой вкладки</p>
+		<p class="hint" id="note-memory"></p>
+	</main>
+	<script src="tasks.js"></script>
+</body>
+</html>

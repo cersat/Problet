@@ -5,6 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { ACCENTS, HEX, TINTS, CONTRASTS, UI_SCALES, ICON_WEIGHTS, PRESETS } = require('./theme');
 const accel = require('./pages/accel');
+const containerSites = require('./containersites');
 const permissions = require('./permissions');
 
 // Папка «Скрытые»: есть всегда, не удаляется, её закладок нет на панели закладок и новой вкладке
@@ -435,6 +436,7 @@ const SETTING_DEFAULTS = {
 	darkSites: [],
 	customButtons: [],
 	containers: [], // контейнеры вкладок: { id, name, color }, у каждого свои куки и хранилище
+	containerSites: {}, // сайты, которые всегда открываются в своём контейнере: { адрес: id контейнера }
 	webPanels: [], // веб-панели: { id, url, title }
 	webPanelSide: 'left',
 	webPanelWidth: '360',
@@ -720,6 +722,7 @@ function sanitizeSettings(raw) {
 	out.ntRecentCount = cleanCount(r.ntRecentCount, out.ntRecentCount);
 	out.customButtons = cleanCustom(r.customButtons);
 	out.containers = cleanContainers(r.containers);
+	out.containerSites = containerSites.clean(r.containerSites, out.containers.map((c) => c.id));
 	out.webPanels = cleanWebPanels(r.webPanels);
 	const customIds = out.customButtons.map((c) => c.id);
 	// Файлы старых версий: положение вкладок и закладок и переключатели кнопок
@@ -825,7 +828,8 @@ function sanitizeVisits(raw) {
 	return out;
 }
 
-// Список загрузок: хранятся только завершённые
+// Список загрузок. У незаконченных хранится и то, по чему сервер узнаёт файл при продолжении (ETag, дата изменения)
+const DOWNLOAD_URL_MAX = 8192;
 function sanitizeDownloads(raw) {
 	const out = [];
 	for (const d of (Array.isArray(raw) ? raw : []).slice(0, DOWNLOADS_LIMIT)) {
@@ -833,14 +837,22 @@ function sanitizeDownloads(raw) {
 		const name = str(d.name, 300);
 		const filePath = str(d.path, 1024);
 		if (!name || !filePath) continue;
+		const url = str(d.url, DOWNLOAD_URL_MAX + 1);
+		// from — адрес, с которого всё началось (до перенаправлений): по нему загрузку повторяют. В записях до 10.0.7 его нет, а длинный адрес там обрезан
+		const from = str(d.from === undefined && url.length < 2048 ? url : d.from, DOWNLOAD_URL_MAX + 1);
+		const whole = url.length <= DOWNLOAD_URL_MAX && from.length <= DOWNLOAD_URL_MAX;
+		const open = whole && !!from && ['progressing', 'paused', 'interrupted'].includes(d.state);
 		out.push({
 			id: str(d.id, 64) || newId(),
 			name,
 			path: filePath,
-			url: str(d.url, 2048),
+			url: whole ? url : url.slice(0, 2048),
+			from: whole ? from : '',
 			size: Math.max(0, Number(d.size) || 0),
-			state: ['done', 'cancelled', 'failed'].includes(d.state) ? d.state : 'failed',
+			state: open || ['done', 'cancelled', 'failed'].includes(d.state) ? d.state : 'failed',
 			time: Number.isFinite(d.time) ? d.time : 0,
+			container: typeof d.container === 'string' && /^[a-z0-9]{4,16}$/.test(d.container) ? d.container : '',
+			...(open ? { etag: str(d.etag, 300), modified: str(d.modified, 100), mime: str(d.mime, 200), part: d.part === true } : {}),
 		});
 	}
 	return out;
@@ -1350,6 +1362,7 @@ function setSettings(patch) {
 		}
 		next.containers = clean;
 	}
+	if (p.containerSites !== undefined || p.containers !== undefined) next.containerSites = containerSites.clean(p.containerSites === undefined ? next.containerSites : p.containerSites, next.containers.map((c) => c.id), true); // привязки к удалённому контейнеру пропадают вместе с ним
 	if (p.webPanels !== undefined) {
 		if (!Array.isArray(p.webPanels)) throw new Error('Некорректный список веб-панелей');
 		const clean = cleanWebPanels(p.webPanels);

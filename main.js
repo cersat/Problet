@@ -1,4 +1,4 @@
-const { app, BrowserWindow, WebContentsView, ipcMain, protocol, net, dialog, nativeTheme, session, Menu, clipboard, shell, nativeImage, Notification, screen, webContents, powerMonitor } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, protocol, net, dialog, nativeTheme, session, Menu, clipboard, shell, nativeImage, Notification, screen, webContents, powerMonitor, ClipboardItem } = require('electron');
 const crypto = require('crypto');
 const path = require('path');
 const os = require('os');
@@ -24,6 +24,7 @@ const tts = require('./tts');
 const ttsEngine = require('./tts-engine');
 const vault = require('./vault');
 const passcsv = require('./passcsv');
+const totp = require('./totp');
 const calcEngine = require('./calcengine');
 const qrcode = require('./qrcode');
 const { themePayload, accentColor, accentList, PRESETS, TINTS, CONTRASTS, UI_SCALES, ICON_WEIGHTS, THEME_KEYS, PALETTES, iconK } = require('./theme');
@@ -38,6 +39,8 @@ const torMod = require('./tor');
 const shareMod = require('./share');
 const newsMod = require('./news');
 const cli = require('./cli');
+const taskman = require('./taskman');
+const containerSites = require('./containersites');
 const { tr } = i18nMain;
 
 // Память: молодое поколение кучи V8 в каждом процессе ограничено 2 МБ (по умолчанию растёт до 16). Страницы с большим числом
@@ -204,6 +207,24 @@ const m = {
 	get downloadsView() {
 		return downloadsView;
 	},
+	get isUnfinished() {
+		return isUnfinished;
+	},
+	get pauseDownload() {
+		return pauseDownload;
+	},
+	get resumeDownload() {
+		return resumeDownload;
+	},
+	get cancelDownload() {
+		return cancelDownload;
+	},
+	get retryDownload() {
+		return retryDownload;
+	},
+	get parkDownloads() {
+		return parkDownloads;
+	},
 	get handle() {
 		return handle;
 	},
@@ -314,7 +335,7 @@ const m = {
 	},
 };
 
-const INTERNAL_PAGES = new Set(['settings', 'bookmarks', 'newtab', 'history', 'downloads', 'passwords', 'version', 'spaces', 'chars', 'insecure', 'phishing', 'blocklist', 'cookies', 'pwsave', 'pwfill', 'files', 'svgedit', 'folder', 'bmstar', 'offline', 'game', 'parental', 'notepad', 'terminal', 'welcome', 'calc', 'tor', 'qr', 'share', 'shareview', 'news']);
+const INTERNAL_PAGES = new Set(['settings', 'bookmarks', 'newtab', 'history', 'downloads', 'passwords', 'version', 'spaces', 'chars', 'insecure', 'phishing', 'blocklist', 'cookies', 'pwsave', 'pwfill', 'files', 'svgedit', 'folder', 'bmstar', 'offline', 'game', 'parental', 'notepad', 'terminal', 'welcome', 'calc', 'tor', 'qr', 'share', 'shareview', 'news', 'tasks']);
 const FIND_WIDTH = 390;
 const FIND_HEIGHT = 46;
 const NEWTAB = 'problet://newtab/';
@@ -336,7 +357,8 @@ let findView = null;
 let paletteView = null;
 let findOpen = false;
 let findText = '';
-const downloads = []; // { id, name, path, url, received, total, state, time, item }
+const downloads = []; // { id, name, path, url, from, received, total, state, time, item, incognito, tor, container, etag, modified, mime, part }
+let quitting = false; // загрузки уже отложены до следующего запуска, их события больше ничего не меняют
 let started = false;
 let nextTabId = 1;
 let activeId = null;
@@ -554,7 +576,7 @@ function swapView(tab, view) {
 		raiseLayers();
 	}
 	wireTab(tab);
-	if (tab.id === activeId) view.setVisible(true);
+	if (onScreen(tab)) view.setVisible(true);
 	const dying = old.webContents;
 	// Боковая панель расширения была привязана к старой странице вкладки: переносим её на новую (расширение узнаёт вкладку по номеру в адресе панели)
 	if (sideView && dying && dying.id === sideTab && !view.webContents.isDestroyed()) {
@@ -572,7 +594,7 @@ function snapshotView(tab) {
 	const nav = tab.view.webContents.navigationHistory;
 	const entries = nav.getAllEntries().filter((e) => e && e.url && e.url !== 'about:blank');
 	if (!entries.length) return null;
-	return { virtual: !!tab.view.virtual, entries: nav.getAllEntries(), index: nav.getActiveIndex() };
+	return { virtual: !!tab.view.virtual, entries: nav.getAllEntries(), index: nav.getActiveIndex(), container: tab.container };
 }
 
 function switchView(tab, url, toVirtual) {
@@ -580,12 +602,14 @@ function switchView(tab, url, toVirtual) {
 	const snap = snapshotView(tab);
 	if (snap) tab.backSegs.push(snap);
 	tab.fwdSegs = [];
+	if (!toVirtual) tab.container = wrongContainer(tab, url) || tab.container; // со страницы браузера сразу в контейнер сайта
 	swapView(tab, toVirtual ? new vtab.VirtualView(vhost) : newRealView(tab));
 	tab.view.webContents.loadURL(url).catch(() => {});
 	if (tab.id === activeId) focusWc(tab.view.webContents);
 }
 
 function restoreSegment(tab, seg) {
+	tab.container = containerOf(seg.container) ? seg.container : ''; // контейнер, в котором была открыта эта часть истории
 	swapView(tab, seg.virtual ? new vtab.VirtualView(vhost) : newRealView(tab));
 	tab.view.webContents.navigationHistory.restore({ entries: seg.entries, index: seg.index }).catch(() => {});
 	if (tab.id === activeId) focusWc(tab.view.webContents);
@@ -668,7 +692,7 @@ function tabTitle(t) {
 const ICONS = require('./pages/icons');
 const fm = require('./filemanager');
 // страница → значок; толщина линий — из темы («Толщина иконок»), готовые картинки помнятся для каждой толщины
-const INTERNAL_ICON_NAMES = { parental: 'lock', cookies: 'lock', files: 'folder', terminal: 'terminal' };
+const INTERNAL_ICON_NAMES = { parental: 'lock', cookies: 'lock', files: 'folder', terminal: 'terminal', tasks: 'tasks' };
 for (const name of ['settings', 'bookmarks', 'history', 'version', 'passwords', 'downloads', 'offline', 'svgedit', 'spaces', 'game', 'blocklist', 'notepad', 'calc']) INTERNAL_ICON_NAMES[name] = name;
 const internalIconCache = new Map();
 function internalIconsNow() {
@@ -1304,7 +1328,9 @@ function webPanelView(id) {
 	if (old && !old.webContents.isDestroyed()) return old;
 	const p = webPanelOf(id);
 	if (!p || !win || win.isDestroyed()) return null;
-	const v = new WebContentsView({ webPreferences: { contextIsolation: true, sandbox: true } });
+	const bound = boundContainer(p.url); // сайт панели тоже может быть привязан к контейнеру
+	const v = new WebContentsView({ webPreferences: { contextIsolation: true, sandbox: true, ...(bound ? { session: containerSession(bound) } : {}) } });
+	v.container = bound;
 	v.setBackgroundColor(bgColor());
 	v.setVisible(false);
 	win.contentView.addChildView(v);
@@ -1385,9 +1411,9 @@ function addWebPanel(url, title) {
 	toggleWebPanel(id);
 }
 
-// Список панелей поменялся в настройках: удалённые закрываются
+// Список панелей поменялся в настройках: удалённые закрываются. Сменился контейнер сайта — тоже: в следующий раз панель откроется в нём
 function syncWebPanels() {
-	for (const id of [...webPanelViews.keys()]) if (!webPanelOf(id)) dropWebPanel(id);
+	for (const [id, v] of [...webPanelViews]) if (!webPanelOf(id) || v.container !== boundContainer(webPanelOf(id).url)) dropWebPanel(id);
 	if (webPanelLast && !webPanelOf(webPanelLast)) webPanelLast = '';
 }
 
@@ -1513,6 +1539,7 @@ function layout() {
 	layoutWebPanels();
 	layoutFind();
 	layoutPalette();
+	if (shotView && activeTab()) shotView.setBounds(boundsFor(activeTab()));
 	hideSuggest();
 }
 
@@ -1763,6 +1790,24 @@ function wireTab(tab) {
 			toVirtual(url);
 		});
 	}
+	// Сайт, привязанный к другому контейнеру: вкладка продолжает в нём. did-start-navigation видит любой переход (адрес, ссылка, «назад»),
+	// will-redirect — перенаправления сервера. Сам запрос из чужой сессии не уходит: его отменяет sessionGate
+	if (!wc.virtual) {
+		const toContainer = (url) => {
+			const id = wrongContainer(tab, url);
+			if (!id) return false;
+			setImmediate(() => {
+				if (alive()) switchContainer(tab, url, id);
+			});
+			return true;
+		};
+		wc.on('did-start-navigation', (d) => {
+			if (d.isMainFrame && !d.isSameDocument) toContainer(d.url);
+		});
+		wc.on('will-redirect', (e, url) => {
+			if (e.isMainFrame !== false && !e.defaultPrevented && toContainer(url)) e.preventDefault();
+		});
+	}
 	// Ссылка или перенаправление на .onion из обычной вкладки открывается во вкладке Tor
 	const toTor = (e, url) => {
 		if (tab.tor || !isOnion(url) || e.isMainFrame === false) return false;
@@ -1842,6 +1887,9 @@ function createTab(url, opts = {}) {
 	// В пространстве-инкогнито новые вкладки тоже инкогнито
 	if (opts.incognito === undefined && !opts.hidden && spaceFlag(spaceOf(opts), 'incognito')) opts = { ...opts, incognito: true };
 	if (opts.container && (opts.incognito || !containerOf(opts.container))) opts = { ...opts, container: '' }; // у инкогнито своя сессия, удалённого контейнера нет
+	// Сайт, привязанный к контейнеру, открывается только в нём
+	const bound = !opts.incognito && boundContainer(url);
+	if (bound) opts = { ...opts, container: bound };
 	// Свитч «Не открывать вторую идентичную вкладку»: вместо новой переходим в уже открытую с тем же адресом в текущем пространстве (при общем списке — среди всех)
 	if (settings().noDuplicateTabs && url && !opts.lazy && !opts.hidden && !opts.duplicate && !startingUp) {
 		const same = tabs.find((t) => !t.hidden && (settings().spacesMerged || t.space === currentSpace) && !!t.incognito === !!opts.incognito && !!t.tor === !!opts.tor && (t.container || '') === (opts.container || '') && sameUrl(t.pendingUrl || t.url, url));
@@ -1897,7 +1945,7 @@ function activateTab(id) {
 		return;
 	}
 	hideSuggest();
-	if (tab.id !== activeId) { closeFind(); closePanel(); closePalette(false); }
+	if (tab.id !== activeId) { closeFind(); closePanel(); closePalette(false); closeShot(); }
 	if (!settings().spacesMerged) currentSpace = tab.space;
 	if (!tab.hidden) spaceActive[tab.space] = tab.id;
 	const prev = activeTab();
@@ -2503,8 +2551,23 @@ ipcMain.on('pw:need-fill', (e, hasPass, signup, kind, gen) => {
 	fillCtx = { tabId: tab.id, origin, templates, kind, key };
 	openPanel('pwfill', { x: contentSize()[0] - 12, y: toolbarY() + 4, width: 0, height: panelHeight('toolbar') - uiPx(8) });
 });
+// Человек нажал на поле одноразового кода: предлагаем код 2FA записей этого сайта
+ipcMain.on('pw:need-otp', (e) => {
+	const tab = tabOfSender(e);
+	const origin = frameOrigin(e);
+	if (!tab || !origin || tab.id !== activeId || panelOpen || !settings().pwFill || !vault.exists()) return;
+	if (vault.isUnlocked() && !otpEntries(origin).length) return;
+	const key = tab.id + '|' + e.senderFrame.url + '|otp';
+	if (fillAsked.has(key)) return;
+	fillAsked.add(key);
+	fillCtx = { tabId: tab.id, origin, otp: true, key };
+	openPanel('pwfill', { x: contentSize()[0] - 12, y: toolbarY() + 4, width: 0, height: panelHeight('toolbar') - uiPx(8) });
+});
+const otpEntries = (origin) => vault.forOrigin(origin).filter((x) => x.code);
+
 handle('pw:fill-options', () => {
 	if (!fillCtx) return null;
+	if (fillCtx.otp) return { host: new URL(fillCtx.origin).hostname, otp: true, unlocked: vault.isUnlocked(), items: vault.isUnlocked() ? otpEntries(fillCtx.origin).map((x, i) => ({ i, username: x.username })) : [] };
 	if (fillCtx.gen) return { host: new URL(fillCtx.origin).hostname, gen: true, unlocked: true, password: fillCtx.password, items: [] };
 	// Сохранённых записей для сайта нет, а шаблонные логины есть — предлагаем их (скорее всего, это новый аккаунт)
 	if (!fillCtx.templates && vault.isUnlocked() && !vault.forOrigin(fillCtx.origin).length && templateItems(fillCtx.kind).length) fillCtx.templates = true;
@@ -2533,8 +2596,12 @@ handle('pw:fill-pick', (i) => {
 		tab.view.webContents.send('pw:fill', { username: login, password: '' });
 		return;
 	}
-	const entry = vault.forOrigin(fillCtx.origin)[Number(i)];
+	const entry = (fillCtx.otp ? otpEntries(fillCtx.origin) : vault.forOrigin(fillCtx.origin))[Number(i)];
 	if (!entry) throw new Error('Запись не найдена');
+	if (fillCtx.otp) {
+		tab.view.webContents.send('pw:fill-otp', entry.code);
+		return;
+	}
 	tab.view.webContents.send('pw:fill', { username: entry.username, password: entry.password });
 });
 
@@ -2588,9 +2655,9 @@ handle('pw:add', (item) => {
 	} catch (err) {
 		throw new Error('Некорректный адрес сайта');
 	}
-	return vault.add({ origin, username: o.username, password: o.password });
+	return vault.add({ origin, username: o.username, password: o.password, totp: String(o.totp || '') });
 });
-handle('pw:update', (id, patch) => vault.update(String(id), patch && typeof patch === 'object' ? { username: patch.username, password: patch.password } : {}));
+handle('pw:update', (id, patch) => vault.update(String(id), patch && typeof patch === 'object' ? { username: patch.username, password: patch.password, totp: patch.totp === undefined ? undefined : String(patch.totp) } : {}));
 handle('pw:remove', (id) => vault.remove(String(id)));
 // Проверка паролей: утечки (сервис Have I Been Pwned отдаёт список хешей по первым 5 символам SHA-1, сам пароль и его хеш целиком не уходят),
 // повторы и короткие пароли (локально). Хранилище должно быть открыто
@@ -2629,6 +2696,8 @@ handle('pw:check', async () => {
 	return { total: items.length, problems };
 });
 handle('pw:reveal', (id) => vault.reveal(String(id)));
+handle('pw:totp-secret', (id) => vault.revealTotp(String(id)));
+handle('pw:totp-codes', () => vault.totpCodes());
 handle('pw:change-master', (oldMaster, newMaster) => vault.changeMaster(checkMasterArg(oldMaster), checkMasterArg(newMaster)));
 // Для выгрузки и загрузки паролей мастер-пароль нужен всегда, даже если хранилище уже открыто
 function confirmMaster(master) {
@@ -2653,7 +2722,7 @@ handle('pw:export', async (master) => {
 		target = r.filePath;
 	}
 	await fs.promises.writeFile(target, passcsv.toCsv(entries), { encoding: 'utf8', mode: 0o600 });
-	return { message: 'Паролей выгружено: ' + entries.length + '. Файл не зашифрован, не оставляй его лежать: ' + target };
+	return { message: 'Паролей выгружено: ' + entries.length + (entries.some((e) => e.totp) ? ', вместе с ключами 2FA' : '') + '. Файл не зашифрован, не оставляй его лежать: ' + target };
 });
 
 handle('pw:import', async (master) => {
@@ -2670,6 +2739,7 @@ handle('pw:import', async (master) => {
 	let added = 0;
 	let updated = 0;
 	let skipped = 0;
+	let badTotp = 0;
 	for (const row of rows) {
 		let origin = '';
 		try {
@@ -2680,16 +2750,22 @@ handle('pw:import', async (master) => {
 			skipped++;
 			continue;
 		}
+		let secret = '';
+		try {
+			secret = totp.normalize(row.totp);
+		} catch (err) {
+			badTotp++; // сам пароль всё равно нужен
+		}
 		const existed = vault.hasLogin(origin, row.username);
-		if (existed && vault.has(origin, row.username, row.password)) {
+		if (existed && vault.has(origin, row.username, row.password, secret)) {
 			skipped++;
 			continue;
 		}
-		vault.add({ origin, username: row.username, password: row.password });
+		vault.add({ origin, username: row.username, password: row.password, totp: secret });
 		if (existed) updated++;
 		else added++;
 	}
-	return { message: 'Добавлено: ' + added + ', обновлено: ' + updated + (skipped ? ', пропущено (повторы и неверные адреса): ' + skipped : '') };
+	return { message: 'Добавлено: ' + added + ', обновлено: ' + updated + (skipped ? ', пропущено (повторы и неверные адреса): ' + skipped : '') + (badTotp ? ', ключей 2FA не разобрано: ' + badTotp : '') };
 });
 
 handle('pw:pending-save', (tabId) => {
@@ -2843,6 +2919,7 @@ const ACTION_RUN = {
 	zoomOut: () => zoomBy(-1),
 	zoomReset: () => zoomReset(),
 	screenshot: () => screenshotPage(),
+	shotArea: () => shotArea(),
 	incognito: () => openIncognito(),
 	torTab: () => openTor(),
 	print: () => printPage(),
@@ -2851,6 +2928,7 @@ const ACTION_RUN = {
 	tabsMenu: () => showTabsMenu(),
 	source: () => viewSource(),
 	devtools: () => toggleDevTools(),
+	taskManager: () => openInternal('tasks'),
 	palette: () => openPalette(),
 	installApp: () => installWebApp(activeTab()),
 	muteTab: () => {
@@ -3063,6 +3141,64 @@ async function screenshotPage() {
 		if (ghostDone) ghostDone();
 	}
 }
+
+// ---------- Скриншот области ----------
+// Поверх страницы ложится слой с её снимком (shot.html), на нём мышью выделяют кусок, и он уходит в буфер обмена картинкой.
+// Снимок делается один раз: видео и подсказки под курсором не успеют измениться, пока человек целится
+
+let shotView = null;
+async function shotArea() {
+	const tab = activeTab();
+	if (!tab || !win || shotView || !tab.view.webContents.getURL()) return;
+	hideSuggest();
+	closePanel();
+	const mine = shotView = createLayer('preload-shot.js', 'shot.html');
+	const loaded = new Promise((resolve) => mine.webContents.once('did-finish-load', resolve));
+	try {
+		// Внутренняя страница — рамка в окне панели: снимаем её место в этом окне
+		const image = await (tab.view.virtual ? win.webContents.capturePage(boundsFor(tab)) : tab.view.webContents.capturePage());
+		if (image.isEmpty()) throw new Error('страница ещё не показана');
+		const scale = screen.getDisplayMatching(win.getBounds()).scaleFactor;
+		const png = image.toPNG({ scaleFactor: scale }); // в точках экрана, без уменьшения
+		await loaded;
+		if (shotView !== mine) return; // пока снимали, перешли на другую вкладку
+		mine.setBounds(boundsFor(tab));
+		mine.webContents.send('shot:image', png);
+	} catch (e) {
+		closeShot();
+		dialog.showErrorBox('Скриншот', 'Не удалось сделать скриншот: ' + ((e && e.message) || e));
+	}
+}
+
+function closeShot(refocus) {
+	if (!shotView) return;
+	const v = shotView;
+	shotView = null;
+	destroyLayer(v);
+	const wc = refocus && activeContents();
+	if (wc) focusWc(wc);
+}
+
+const fromShot = (e) => !!shotView && e.sender === shotView.webContents;
+ipcMain.on('shot:ready', (e) => {
+	if (!fromShot(e)) return;
+	win.contentView.addChildView(shotView); // поверх страниц и остальных слоёв
+	shotView.setVisible(true);
+	focusWc(shotView.webContents);
+});
+ipcMain.on('shot:cancel', (e) => fromShot(e) && closeShot(true));
+ipcMain.on('shot:done', (e, png) => {
+	if (!fromShot(e) || !(png instanceof ArrayBuffer || ArrayBuffer.isView(png))) return;
+	const mine = shotView;
+	clipboard.write([new ClipboardItem({ 'image/png': new Blob([png], { type: 'image/png' }) })]).then(() => {
+		if (shotView !== mine) return;
+		mine.webContents.send('shot:copied');
+		setTimeout(() => shotView === mine && closeShot(true), 900); // надпись «Скопировано» успевают прочитать
+	}, (err) => {
+		if (shotView === mine) closeShot(true);
+		dialog.showErrorBox('Скриншот', 'Не удалось сделать скриншот: ' + ((err && err.message) || err));
+	});
+});
 
 function viewSource() {
 	const tab = activeTab();
@@ -3747,7 +3883,7 @@ function openWebApp(id) {
 		title: a.name,
 		autoHideMenuBar: true,
 		...(icon.isEmpty() ? {} : { icon }),
-		webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+		webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, ...(boundContainer(a.url) ? { session: containerSession(boundContainer(a.url)) } : {}) },
 	});
 	w.removeMenu();
 	if (!icon.isEmpty()) setImmediate(() => { if (!w.isDestroyed()) w.setIcon(icon); }); // общий обработчик новых окон ставит значок Problet
@@ -3831,7 +3967,7 @@ handle('webapps:shortcuts', () => {
 
 // ---------- Контекстные меню ----------
 
-// «Подставить шаблонный юзернейм» и «Подставить пароль» в меню полей ввода: один вариант вставляется сразу, несколько — подменю.
+// «Подставить шаблонный юзернейм», «Подставить пароль» и «Подставить код 2FA» в меню полей ввода: один вариант вставляется сразу, несколько — подменю.
 // Пароль берётся из открытого хранилища для сайта страницы
 function fillMenuItems(wc, params) {
 	const origin = originOf(params.frameURL || wc.getURL());
@@ -3842,7 +3978,9 @@ function fillMenuItems(wc, params) {
 	};
 	const logins = settings().loginTemplates.filter((l) => !isEmailLogin(l)).map((l) => ({ label: l, text: l }));
 	const emails = settings().loginTemplates.filter(isEmailLogin).map((l) => ({ label: l, text: l }));
-	const saved = origin && vault.isUnlocked() ? vault.forOrigin(origin).map((x) => ({ label: x.username || '—', text: x.password })) : [];
+	const entries = origin && vault.isUnlocked() ? vault.forOrigin(origin) : [];
+	const saved = entries.map((x) => ({ label: x.username || '—', text: x.password }));
+	const codes = entries.filter((x) => x.code).map((x) => ({ label: x.username || '—', text: x.code }));
 	// Хранилище закрыто (например, само закрылось по времени): пункт открывает окно с вводом мастер-пароля, после него пароль подставляется
 	const tab = tabs.find((t) => t.view.webContents === wc);
 	const locked = origin && tab && vault.exists() && !vault.isUnlocked();
@@ -3855,6 +3993,7 @@ function fillMenuItems(wc, params) {
 				openPanel('pwfill', { x: contentSize()[0] - 12, y: toolbarY() + 4, width: 0, height: panelHeight('toolbar') - uiPx(8) });
 			} }
 			: make('Подставить пароль', saved, 'Для этого сайта нет сохранённых паролей'),
+		...(codes.length ? [make('Подставить код 2FA', codes)] : []),
 	];
 }
 
@@ -3876,7 +4015,7 @@ function showPageMenu(tab, params) {
 		item('Открыть в фоновой вкладке', () => createTab(params.linkURL, { afterId: tab.id, activate: false }));
 		if (!isOnion(params.linkURL)) item('Открыть ссылку в режиме инкогнито', () => openIncognito(params.linkURL));
 		if (!tab.tor && !/^file:/i.test(params.linkURL)) item('Открыть ссылку во вкладке Tor', () => openTor(params.linkURL, { afterId: tab.id }));
-		if (!tab.incognito && settings().containers.length) t.push(containerSubmenu('Открыть ссылку в контейнере', tab.container || '', (id) => createTab(params.linkURL, { afterId: tab.id, container: id }), true));
+		if (!tab.incognito && settings().containers.length && !boundContainer(params.linkURL)) t.push(containerSubmenu('Открыть ссылку в контейнере', tab.container || '', (id) => createTab(params.linkURL, { afterId: tab.id, container: id }), true));
 		item('Копировать адрес ссылки', () => clipboard.writeText(params.linkURL));
 		sep();
 	}
@@ -3966,6 +4105,7 @@ function showPageMenu(tab, params) {
 	}
 	sep();
 	item('Скриншот страницы', () => screenshotPage());
+	item('Скриншот области', () => shotArea());
 	item('Печать…', () => printPage());
 	item('Сохранить как PDF…', () => pdfPage());
 	item('Просмотреть код страницы', () => viewSource(), web(wc.getURL()));
@@ -4100,6 +4240,7 @@ function uniquePath(dir, name) {
 	return candidate;
 }
 
+// Идёт прямо сейчас. Приостановленные и прерванные ждут человека, в счётчик на кнопке они не входят
 function activeDownloads() {
 	return downloads.filter((d) => d.state === 'progressing').length;
 }
@@ -4117,20 +4258,88 @@ function downloadDir() {
 	return app.getPath('downloads');
 }
 
+// Не закончена: идёт, стоит на паузе или прервалась. Такие не убирает «Очистить список», и после перезапуска их можно продолжить
+const isUnfinished = (d) => ['progressing', 'paused', 'interrupted'].includes(d.state);
+
 function persistDownloads() {
-	store.setDownloads(downloads.filter((d) => d.state !== 'progressing' && !d.incognito).map((d) => ({
-		id: d.id, name: d.name, path: d.path, url: d.url, size: d.total || d.received, state: d.state, time: d.time,
+	store.setDownloads(downloads.filter((d) => !d.incognito).map((d) => ({
+		id: d.id, name: d.name, path: d.path, url: d.url, from: d.from, size: d.total || d.received, state: d.state, time: d.time, container: d.container,
+		...(isUnfinished(d) ? { etag: d.etag, modified: d.modified, mime: d.mime, part: d.part } : {}),
 	})));
 }
 
-function setupDownloads(ses, incognito) {
-	if (!incognito) for (const d of store.getDownloads()) downloads.push({ ...d, received: d.size, total: d.size, item: null });
+// Загрузки прошлых запусков. Незаконченные без item продолжаются через createInterruptedDownload
+function loadDownloads() {
+	for (const d of store.getDownloads()) {
+		let received = d.size;
+		if (isUnfinished(d)) {
+			try {
+				received = fs.statSync(d.part ? d.path + '.part' : d.path).size;
+			} catch (e) {
+				received = 0; // недокачанного файла нет: начнём сначала
+			}
+		}
+		downloads.push({ ...d, received, total: d.size, state: d.state === 'progressing' ? 'interrupted' : d.state, item: null });
+	}
+}
 
+// Записи, которые ждут свой item: повтор и продолжение после перезапуска. will-download узнаёт их по сессии и адресу
+const awaiting = [];
+
+function followDownload(d, item) {
+	d.item = item;
+	const chain = item.getURLChain();
+	d.url = item.getURL();
+	d.from = chain[0] || d.url;
+	d.etag = item.getETag() || '';
+	d.modified = item.getLastModifiedTime() || '';
+	d.mime = item.getMimeType() || '';
+	const sync = () => {
+		d.received = item.getReceivedBytes();
+		d.total = item.getTotalBytes();
+		const p = item.getSavePath();
+		if (p && p !== d.path) {
+			d.path = p;
+			d.name = path.basename(p);
+		}
+	};
+	item.on('updated', (_e, state) => {
+		if (quitting) return;
+		sync();
+		setDownloadState(d, state === 'interrupted' ? 'interrupted' : item.isPaused() ? 'paused' : 'progressing');
+	});
+	item.once('done', (_e, state) => {
+		if (d.item !== item || quitting) return; // при выходе Chromium отменяет загрузки сам: их состояние уже сохранено
+		sync();
+		d.total = d.total || d.received;
+		d.item = null;
+		setDownloadState(d, state === 'completed' ? 'done' : state === 'cancelled' ? 'cancelled' : 'failed');
+		if (d.state === 'done' && win && !win.isDestroyed()) win.webContents.send('download-done'); // кнопка «Загрузки» может подсветиться
+	});
+}
+
+function setDownloadState(d, state) {
+	if (d.state === state) return;
+	d.state = state;
+	persistDownloads();
+	notifyDownloads();
+}
+
+// kind: { incognito, tor, container } — чья это сессия, чтобы повтор пошёл из неё же
+function setupDownloads(ses, kind = {}) {
+	const incognito = !!kind.incognito;
 	ses.on('will-download', (_e, item) => {
-		const d = {
-			id: crypto.randomUUID(), name: item.getFilename() || 'download', path: '', url: item.getURL().slice(0, 2048),
-			received: 0, total: item.getTotalBytes(), state: 'progressing', time: Date.now(), item, incognito: !!incognito,
-		};
+		const chain = item.getURLChain();
+		const i = awaiting.findIndex((w) => w.ses === ses && (chain.includes(w.url) || item.getURL() === w.url));
+		const wait = i >= 0 ? awaiting.splice(i, 1)[0] : null;
+		// Продолжение после перезапуска: место файла уже известно, запись та же
+		if (wait && wait.resume) {
+			followDownload(wait.entry, item);
+			item.resume();
+			return;
+		}
+		const d = wait ? wait.entry : { id: crypto.randomUUID(), incognito, tor: !!kind.tor, container: kind.container || '' };
+		Object.assign(d, { name: item.getFilename() || 'download', path: '', received: 0, total: item.getTotalBytes(), state: 'progressing', time: Date.now(), part: false });
 		if (!settings().askDownload) {
 			d.path = uniquePath(downloadDir(), d.name);
 			d.name = path.basename(d.path);
@@ -4149,37 +4358,123 @@ function setupDownloads(ses, incognito) {
 				else item.cancel();
 			}).catch(() => item.cancel());
 		}
+		const at = downloads.indexOf(d); // повтор поднимает запись наверх списка
+		if (at >= 0) downloads.splice(at, 1);
 		downloads.unshift(d);
+		followDownload(d, item);
+		persistDownloads();
 		notifyDownloads();
-		item.on('updated', () => {
-			d.received = item.getReceivedBytes();
-			d.total = item.getTotalBytes();
-			const p = item.getSavePath();
-			if (p && p !== d.path) {
-				d.path = p;
-				d.name = path.basename(p);
-			}
-		});
-		item.once('done', (_ev, state) => {
-			const p = item.getSavePath();
-			if (p) {
-				d.path = p;
-				d.name = path.basename(p);
-			}
-			d.received = item.getReceivedBytes();
-			d.total = item.getTotalBytes() || d.received;
-			d.state = state === 'completed' ? 'done' : state === 'cancelled' ? 'cancelled' : 'failed';
-			d.item = null;
-			persistDownloads();
-			notifyDownloads();
-			if (d.state === 'done' && win && !win.isDestroyed()) win.webContents.send('download-done'); // кнопка «Загрузки» может подсветиться
-		});
 	});
+}
+
+// Сессия, из которой качали файл. Контейнер могли удалить: тогда повторить нельзя
+function downloadSession(d) {
+	if (d.tor) return torSession();
+	if (d.incognito) return incognitoSession();
+	if (d.container) return containerOf(d.container) ? containerSession(d.container) : null;
+	return session.defaultSession;
+}
+
+// Повторить можно только то, у чего есть адрес: blob: живёт лишь на своей странице, слишком длинный адрес в файл не сохраняется
+const canRetry = (d) => ['failed', 'cancelled'].includes(d.state) && /^(https?|data):/i.test(d.from || '') && (!d.container || !!containerOf(d.container));
+
+function waitDownload(ses, url, entry, resume) {
+	const w = { ses, url, entry, resume };
+	awaiting.push(w);
+	return w;
+}
+
+function retryDownload(id) {
+	const d = downloads.find((x) => x.id === id);
+	if (!d || !canRetry(d)) throw new Error('Эту загрузку повторить нельзя');
+	if (awaiting.some((w) => w.entry === d)) return;
+	const ses = downloadSession(d);
+	const w = waitDownload(ses, d.from, d, false);
+	setTimeout(() => { // адрес теперь отдаёт не файл или молчит: запись остаётся прежней, повторить можно ещё раз
+		const i = awaiting.indexOf(w);
+		if (i >= 0) awaiting.splice(i, 1);
+	}, 60000);
+	ses.downloadURL(d.from);
+}
+
+function pauseDownload(id) {
+	const d = downloads.find((x) => x.id === id);
+	if (!d || !d.item || d.state !== 'progressing') return;
+	d.item.pause();
+	setDownloadState(d, 'paused');
+}
+
+function resumeDownload(id) {
+	const d = downloads.find((x) => x.id === id);
+	if (!d || !['paused', 'interrupted'].includes(d.state)) return;
+	if (d.item) {
+		if (d.item.isPaused() || d.item.canResume()) d.item.resume();
+		return;
+	}
+	if (awaiting.some((w) => w.entry === d)) return;
+	const ses = downloadSession(d);
+	if (!ses || !/^https?:/i.test(d.url)) throw new Error('Эту загрузку продолжить нельзя');
+	// Недокачанный файл: при обычном выходе он отложен под именем .part, после сбоя лежит на своём месте
+	const part = d.path + '.part';
+	let offset = 0;
+	try {
+		if (d.part && fs.existsSync(part)) {
+			if (fs.existsSync(d.path)) {
+				d.path = uniquePath(path.dirname(d.path), path.basename(d.path));
+				d.name = path.basename(d.path);
+			}
+			fs.renameSync(part, d.path);
+		}
+		d.part = false;
+		offset = fs.statSync(d.path).size;
+	} catch (e) { /* файл удалили: качаем сначала */ }
+	// Без метки версии сервер не подтвердит, что файл тот же: только сначала
+	if (!d.etag && !d.modified) offset = 0;
+	if (d.total && offset >= d.total) offset = 0;
+	waitDownload(ses, d.url, d, true);
+	ses.createInterruptedDownload({ path: d.path, urlChain: d.from && d.from !== d.url ? [d.from, d.url] : [d.url], mimeType: d.mime || 'application/octet-stream', offset, length: d.total || 0, eTag: d.etag || '', lastModified: d.modified || '' });
+}
+
+function cancelDownload(id) {
+	const d = downloads.find((x) => x.id === id);
+	if (!d || !isUnfinished(d)) return;
+	if (d.item) {
+		d.item.cancel();
+		return;
+	}
+	fs.rmSync(d.part ? d.path + '.part' : d.path, { force: true });
+	d.part = false;
+	setDownloadState(d, 'cancelled');
+}
+
+// Выход из браузера: Chromium отменяет незаконченные загрузки и стирает их файлы. Вторая ссылка на файл (.part) остаётся,
+// с неё загрузка продолжится в следующий раз. Из инкогнито ничего не остаётся
+function parkDownloads() {
+	if (quitting) return;
+	for (const d of downloads) {
+		if (d.incognito || !d.item || !d.path) continue;
+		const part = d.path + '.part';
+		try {
+			d.received = d.item.getReceivedBytes();
+			d.total = d.item.getTotalBytes();
+			if (!d.received || fs.existsSync(part)) continue;
+			try {
+				fs.linkSync(d.path, part);
+			} catch (e) { // файловая система без жёстких ссылок (флешка): переименовываем, запись идёт в тот же файл
+				fs.renameSync(d.path, part);
+			}
+			d.part = true;
+		} catch (e) {
+			log('недокачанный файл не сохранён, загрузка начнётся сначала', d.name, e);
+		}
+	}
+	quitting = true;
+	persistDownloads();
 }
 
 function downloadsView() {
 	return downloads.map((d) => ({
-		id: d.id, name: d.name, url: d.url, received: d.received, total: d.total, state: d.state, time: d.time,
+		id: d.id, name: d.name, url: d.url.slice(0, 2048), received: d.received, total: d.total, state: d.state, time: d.time, retry: canRetry(d),
 		missing: d.state === 'done' && !!d.path && !fs.existsSync(d.path),
 	}));
 }
@@ -5991,7 +6286,7 @@ function incognitoSession() {
 	});
 	netp.applyProxy([incSession], settings());
 	installPermissions(incSession, true);
-	setupDownloads(incSession, true);
+	setupDownloads(incSession, { incognito: true });
 	if (profile) incSession.setUserAgent(profile.userAgent);
 	return incSession;
 }
@@ -6029,7 +6324,7 @@ function containerSession(id) {
 	});
 	netp.applyProxy([ses], settings()).catch(() => {});
 	installPermissions(ses, false);
-	setupDownloads(ses, false);
+	setupDownloads(ses, { container: id });
 	if (profile) ses.setUserAgent(profile.userAgent);
 	containerSessions.set(id, ses);
 	return ses;
@@ -6046,11 +6341,74 @@ function openInContainer(url, id, opts = {}) {
 	return createTab(url || NEWTAB, { ...opts, container: id, incognito: false, tor: false });
 }
 
-// Пункт меню: подменю контейнеров. pick(id) получает id контейнера или '' — «без контейнера»
+// Контейнер, к которому привязан адрес, или ''
+const boundContainer = (url) => {
+	const m = containerSites.match(settings().containerSites, url);
+	return m && containerOf(m.id) ? m.id : '';
+};
+
+// Вкладка открывает адрес не в том контейнере: id нужного или ''. Инкогнито и Tor живут в своих сессиях, их привязка не касается.
+// Два привязанных сайта могут гонять вкладку друг к другу перенаправлениями: после пяти переездов за 10 секунд остаёмся где есть
+function wrongContainer(tab, url) {
+	if (!tab || tab.incognito || tab.tor) return '';
+	const id = boundContainer(url);
+	if (!id || id === tab.container) return '';
+	return (tab.moves || []).filter((x) => Date.now() - x < 10000).length >= 5 ? '' : id;
+}
+
+function switchContainer(tab, url, id) {
+	if (!tabs.includes(tab)) return;
+	tab.moves = [...(tab.moves || []).slice(-4), Date.now()];
+	const snap = snapshotView(tab);
+	if (snap) {
+		// Страницы этого же сайта, открытые до привязки, в историю не берём: «Назад» вернуло бы сюда же
+		const past = snap.entries.slice(0, snap.index + 1);
+		while (past.length && ![snap.container, ''].includes(boundContainer(past[past.length - 1].url))) past.pop();
+		if (past.length) tab.backSegs.push({ ...snap, entries: past, index: past.length - 1 });
+	}
+	tab.fwdSegs = [];
+	tab.container = id;
+	swapView(tab, newRealView(tab));
+	tab.view.webContents.loadURL(url).catch(() => {});
+	if (tab.id === activeId) focusWc(tab.view.webContents);
+	sendTabs();
+	scheduleSession();
+}
+
+const sessionGate = (details) => {
+	const tab = tabs.find((t) => !t.view.virtual && liveWc(t) && t.view.webContents.id === details.webContentsId);
+	return !!wrongContainer(tab, details.url);
+};
+
+function bindSite(site, id) {
+	const next = { ...settings().containerSites };
+	if (id) next[site] = id;
+	else delete next[site];
+	store.setSettings({ containerSites: next });
+	applySettings();
+}
+
+// Меню вкладки: привязать сайт к контейнеру. Открытая вкладка переезжает сразу
+function bindMenu(tab, url) {
+	const now = containerSites.match(settings().containerSites, url);
+	const site = now ? now.site : containerSites.cleanHost(url);
+	const current = now ? now.id : '';
+	return { label: 'Всегда открывать ' + site + ' в контейнере', submenu: [
+		{ label: 'Не привязывать', type: 'radio', checked: !current, click: () => bindSite(site, '') },
+		...settings().containers.map((c) => ({ label: c.name, type: 'radio', checked: current === c.id, click: () => {
+			bindSite(site, c.id);
+			const to = tabs.includes(tab) && wrongContainer(tab, url);
+			if (to && !tab.view.virtual) switchContainer(tab, url, to);
+		} })),
+	] };
+}
+
+// Пункт меню: подменю контейнеров. pick(id) получает id контейнера или '' — «без контейнера».
+// Разделитель внутри группы radio ставить нельзя: Electron отметит первый пункт каждой половины
 function containerSubmenu(label, current, pick, withNone) {
 	const list = settings().containers;
-	const items = list.map((c) => ({ label: c.name, type: 'radio', checked: current === c.id, click: () => pick(c.id) }));
-	if (withNone) items.unshift({ label: 'Без контейнера', type: 'radio', checked: !current, click: () => pick('') }, { type: 'separator' });
+	const items = list.map((c) => (withNone ? { label: c.name, type: 'radio', checked: current === c.id, click: () => pick(c.id) } : { label: c.name, click: () => pick(c.id) }));
+	if (withNone) items.unshift({ label: 'Без контейнера', type: 'radio', checked: !current, click: () => pick('') });
 	if (list.length) items.push({ type: 'separator' });
 	items.push({ label: 'Настроить контейнеры…', click: () => openSettingsSection('Контейнеры') });
 	return { label, submenu: items };
@@ -6060,10 +6418,12 @@ function containerSubmenu(label, current, pick, withNone) {
 function containerMenu(tab) {
 	if (tab.incognito || tab.view.virtual && isNewTab(tab.pendingUrl || tab.url)) return [];
 	const url = tab.pendingUrl || (tab.view.webContents.isDestroyed() ? '' : tab.view.webContents.getURL()) || tab.url;
+	const bind = settings().containers.length && /^https?:/i.test(url) ? [bindMenu(tab, url)] : [];
+	if (boundContainer(url)) return bind; // привязанный сайт в другом контейнере не открывается
 	return [containerSubmenu('Открыть в контейнере', tab.container || '', (id) => {
 		if (id === (tab.container || '')) return;
 		createTab(url, { afterId: tab.id, container: id, duplicate: true, title: tab.title, icon: tab.icon });
-	}, true)];
+	}, true), ...bind];
 }
 
 // Удаление контейнера: его вкладки закрываются, куки и хранилище стираются
@@ -6078,6 +6438,34 @@ async function removeContainer(id) {
 	applySettings();
 	return settings().containers;
 }
+
+// ---------- Диспетчер задач ----------
+
+// Кто живёт на странице wc; null — решит taskman.js по адресу (страницы расширений и аддонов)
+function taskOwners(wc) {
+	const asTab = (t) => ({ kind: 'tab', title: tabTitle(t) || t.url, sub: hostOf(t.pendingUrl || t.url), tab: t.id });
+	if (win && wc === win.webContents) return [{ kind: 'ui', title: 'Интерфейс Problet', own: true }, ...tabs.filter((t) => t.view.virtual && !t.hidden).map((t) => ({ ...asTab(t), own: !t.customTitle }))];
+	const tab = tabs.find((t) => t.view.webContents === wc);
+	if (tab) return [asTab(tab)];
+	for (const [id, v] of webPanelViews) if (v.webContents === wc) return [{ kind: 'webpanel', title: webPanelName(webPanelOf(id)) }];
+	for (const [id, w] of appWins) if (!w.isDestroyed() && w.webContents === wc) return [{ kind: 'app', title: (webapps.get(id) || {}).name || wc.getTitle() }];
+	if (/^devtools:/.test(wc.getURL())) return [{ kind: 'window', title: 'Инструменты разработчика', own: true }];
+	return null;
+}
+
+handle('tasks:list', () => {
+	const exts = safeMode ? [] : extensions.list().filter((x) => x.id && !x.error);
+	const adds = safeMode ? [] : addons.list().filter((x) => !x.error).map((x) => ({ id: x.id.slice(1), name: x.name }));
+	const nameIn = (list, id) => (list.find((x) => x.id === id) || {}).name || id;
+	return taskman.snapshot({
+		describe: taskOwners,
+		extension: (id) => nameIn(exts, id),
+		addon: (id) => nameIn(adds, id),
+		sessions: () => [session.defaultSession, ...containerSessions.values(), ...(incSession ? [incSession] : []), ...(torSes ? [torSes] : [])],
+		idle: () => ({ extensions: exts, addons: adds, tabs: tabs.filter((t) => t.frozen === 'discarded').length }),
+	});
+});
+handle('tasks:go', (id) => activateTab(Number(id)));
 
 handle('containers:remove', (id) => removeContainer(String(id)));
 handle('containers:open', (id) => {
@@ -6137,7 +6525,7 @@ function torSession() {
 		callback(netp.responseHeaders(details, headers, settings(), true) ? { responseHeaders: headers } : {});
 	});
 	installPermissions(torSes, true);
-	setupDownloads(torSes, true);
+	setupDownloads(torSes, { incognito: true, tor: true });
 	if (profile) torSes.setUserAgent(profile.userAgent);
 	applyTorProxy();
 	return torSes;
@@ -6301,6 +6689,7 @@ updater.hooks.beforeRestart = () => {
 	clearTimeout(winSaveTimer);
 	saveWindow(!!win && !win.isDestroyed() && (!win.isFocused() || win.isMinimized()));
 	saveSession();
+	parkDownloads();
 	store.flush();
 	parental.flush();
 };
@@ -6523,12 +6912,14 @@ app.whenReady().then(() => {
 	});
 	cache.start(session.defaultSession, store);
 	adblock.setGate(ipcParental.parentalGate);
+	adblock.setSessionGate(sessionGate);
 	adblock.setAddonRules((d) => addons.beforeRequest(d) || extapi.beforeRequest(d));
 	adblock.start(session.defaultSession, store);
 	adlists.init(app.getPath('userData'));
 	phish.init(app.getPath('userData'));
 	applyNetwork(true);
 	startIdentity(session.defaultSession);
+	loadDownloads();
 	setupDownloads(session.defaultSession);
 	extensions.setLog(log);
 	session.defaultSession.serviceWorkers.on('console-message', (_e, d) => { if (/^chrome-extension:/.test(d.sourceUrl || '') && d.level >= 2) log('фон расширения:', d.message, d.sourceUrl, d.lineNumber); });
@@ -6622,6 +7013,7 @@ app.on('before-quit', (e) => {
 		netp.clearOnExit(settings(), [session.defaultSession, ...(incSession ? [incSession] : []), ...containerSessions.values()], store).finally(() => app.quit());
 		return;
 	}
+	parkDownloads();
 	store.flush();
 	parental.flush();
 	reader.shutdown();

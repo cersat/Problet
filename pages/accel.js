@@ -35,6 +35,7 @@
 		{ id: 'zoomOut', label: 'Уменьшить масштаб', key: 'Ctrl+-' },
 		{ id: 'zoomReset', label: 'Масштаб 100%', key: 'Ctrl+0' },
 		{ id: 'screenshot', label: 'Скриншот страницы', key: 'Ctrl+Shift+S' },
+		{ id: 'shotArea', label: 'Скриншот области (в буфер обмена)', key: 'Alt+Shift+S' },
 		{ id: 'print', label: 'Печать', key: 'Ctrl+P' },
 		{ id: 'pdf', label: 'Сохранить как PDF', key: 'Ctrl+Alt+P' },
 		{ id: 'source', label: 'Код страницы', key: 'Ctrl+U' },
@@ -46,6 +47,7 @@
 		{ id: 'qrCode', label: 'QR-код страницы', key: '' },
 		{ id: 'share', label: 'Problet Share', key: '' },
 		{ id: 'webPanel', label: 'Показать или скрыть веб-панель', key: '' },
+		{ id: 'taskManager', label: 'Диспетчер задач', key: 'Shift+Esc' },
 		{ id: 'devtools', label: 'Инструменты разработчика', key: 'F12' },
 	];
 

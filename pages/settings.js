@@ -1183,6 +1183,28 @@ function renderContainers() {
 			await saveList('containers', current.containers.map((x) => (x.id === c.id ? { ...x, name: v } : x)));
 			say('Контейнер переименован');
 		}));
+		// Привязанные сайты: список через запятую, хранится в настройке containerSites
+		const sites = document.createElement('input');
+		sites.type = 'text';
+		sites.className = 'sites';
+		sites.placeholder = 'Сайты, которые всегда открываются здесь: mail.example.com, example.org';
+		sites.title = 'Сайты через запятую, вместе с поддоменами. Они всегда открываются в этом контейнере';
+		sites.spellcheck = false;
+		const mine = () => Object.entries(current.containerSites || {}).filter(([, id]) => id === c.id).map(([site]) => site).join(', ');
+		sites.value = mine();
+		sites.addEventListener('change', () => run(async () => {
+			const others = Object.fromEntries(Object.entries(current.containerSites || {}).filter(([, id]) => id !== c.id));
+			const next = { ...others };
+			for (const site of sites.value.split(/[\s,;]+/).filter(Boolean)) next[site] = c.id;
+			try {
+				current = await problet.setSettings({ containerSites: next });
+				say('Сайты контейнера сохранены');
+			} catch (e) {
+				sites.classList.add('bad');
+				throw e;
+			}
+			renderContainers(); // адрес мог перейти сюда из другого контейнера
+		}));
 		what.append(name);
 		const acts = document.createElement('div');
 		acts.className = 'acts';
@@ -1203,12 +1225,13 @@ function renderContainers() {
 		del.title = 'Вкладки контейнера закроются, его куки и вход на сайты сотрутся';
 		del.addEventListener('click', () => run(async () => {
 			if (!confirm(probletTr('Удалить контейнер «' + c.name + '»? Его вкладки закроются, а куки и вход на сайты в нём сотрутся.'))) return;
-			current.containers = await problet.containerRemove(c.id);
+			await problet.containerRemove(c.id);
+			current = (await problet.getSettings()).settings; // вместе с контейнером пропали его сайты
 			renderContainers();
 			say('Контейнер «' + c.name + '» удалён');
 		}));
 		acts.append(color, open, del);
-		row.append(dot, what, acts);
+		row.append(dot, what, acts, sites);
 		box.append(row);
 	}
 }
