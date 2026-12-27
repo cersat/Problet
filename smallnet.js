@@ -1,7 +1,8 @@
-// Общее для Gemini и Gopher: подключение напрямую или через SOCKS5 (вкладки Tor), чтение ответа с ограничениями,
+// Общее для Gemini, Gopher и SerNet: подключение напрямую или через прокси (SOCKS5 у вкладок Tor), чтение ответа с ограничениями,
 // перевод текста в нужной кодировке и тёмная страница, в которую превращаются ответы этих протоколов
 'use strict';
 
+const http = require('http');
 const net = require('net');
 
 const CONNECT_TIMEOUT = 20000;
@@ -63,11 +64,27 @@ const SOCKS_ERRORS = {
 	8: 'Прокси не поддерживает тип адреса',
 };
 
-// Голое TCP-подключение: напрямую или через прокси. proxy — { host, port } или null
-function tcpConnect(host, port, proxy) {
-	if (proxy) return socksConnect(proxy, host, port);
+// Подключение через HTTP-прокси (CONNECT): имя тоже разрешает прокси
+function httpConnect(proxy, host, port) {
 	return new Promise((resolve, reject) => {
-		const s = net.connect({ host, port });
+		const req = http.request({ host: proxy.host, port: proxy.port, method: 'CONNECT', path: host + ':' + port, headers: { Host: host + ':' + port } });
+		req.setTimeout(CONNECT_TIMEOUT, () => req.destroy(new Error('Прокси не ответил вовремя')));
+		req.on('error', reject);
+		req.on('connect', (res, s) => {
+			s.setTimeout(0);
+			if (res.statusCode === 200) return resolve(s);
+			s.destroy();
+			reject(new Error('Прокси запретил подключение'));
+		});
+		req.end();
+	});
+}
+
+// Голое TCP-подключение: напрямую или через прокси. proxy — { host, port, http: это HTTP-прокси, а не SOCKS5 } или null; lookup — свой поиск имени
+function tcpConnect(host, port, proxy, lookup) {
+	if (proxy) return (proxy.http ? httpConnect : socksConnect)(proxy, host, port);
+	return new Promise((resolve, reject) => {
+		const s = net.connect({ host, port, lookup });
 		s.setTimeout(CONNECT_TIMEOUT, () => {
 			s.destroy();
 			reject(new Error('Сервер не ответил вовремя'));

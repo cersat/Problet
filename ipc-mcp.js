@@ -10,7 +10,7 @@ const parental = require('./parental');
 const containerSites = require('./containersites');
 
 const RECENT = 20; // сколько последних обращений помним (только в памяти)
-const WEB = /^(https?|gemini|gopher):/i;
+const WEB = /^(https?|gemini|gopher|sernet):/i;
 
 // m — доступ к общему состоянию main.js (см. объект m в main.js)
 module.exports = function (m) {

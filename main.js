@@ -35,6 +35,7 @@ const i18nMain = require('./i18n-main');
 const vtab = require('./vtab');
 const gemini = require('./gemini');
 const gopher = require('./gopher');
+const sernet = require('./sernet');
 const torMod = require('./tor');
 const shareMod = require('./share');
 const newsMod = require('./news');
@@ -396,6 +397,7 @@ protocol.registerSchemesAsPrivileged([
 	// Ссылки на их страницах всегда полные, их собирает главный процесс, так что относительные адреса Chromium разбирать не нужно
 	{ scheme: 'gemini', privileges: { secure: true, supportFetchAPI: true } }, // капсулы Gemini (всегда TLS)
 	{ scheme: 'gopher', privileges: { supportFetchAPI: true } },
+	{ scheme: 'sernet', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }, // у SerNet портов нет, а сайты обычные: свой origin у каждого имени
 ]);
 
 let win = null;
@@ -725,7 +727,7 @@ function searchFor(text) {
 // Встроенные страницы тоже можно класть в закладки, кроме служебных: новая вкладка, окошки и предупреждения
 const NOT_BOOKMARKABLE = new Set(['newtab', 'qr', 'share', 'shareview', 'bmstar', 'pwsave', 'pwfill', 'insecure', 'phishing']);
 function isBookmarkable(url) {
-	if (/^(https?|file|gemini|gopher):\/\//i.test(url)) return true;
+	if (/^(https?|file|gemini|gopher|sernet):\/\//i.test(url)) return true;
 	const m = /^problet:\/\/([\w-]+)/i.exec(url || '');
 	return !!m && INTERNAL_PAGES.has(m[1].toLowerCase()) && !NOT_BOOKMARKABLE.has(m[1].toLowerCase());
 }
@@ -1204,7 +1206,7 @@ async function checkLink(url) {
 		return { kind: 'broken', reason: 'неверный адрес' };
 	}
 	if (u.protocol === 'file:') return fs.existsSync(fileURLToPath(u)) ? null : { kind: 'broken', reason: 'файла больше нет' };
-	if (!/^https?:$/.test(u.protocol) || /\.onion$/i.test(u.hostname)) return null; // Gemini, Gopher и .onion (только через Tor) не проверяем
+	if (!/^https?:$/.test(u.protocol) || /\.onion$/i.test(u.hostname)) return null; // Gemini, Gopher, SerNet и .onion (только через Tor) не проверяем
 	const ask = async (method) => {
 		const ctl = new AbortController();
 		const timer = setTimeout(() => ctl.abort(), 15000);
@@ -1386,7 +1388,7 @@ function webPanelView(id) {
 	const wc = v.webContents;
 	if (profile) wc.setUserAgent(profile.userAgent);
 	wc.setWindowOpenHandler(({ url }) => {
-		if (/^(https?|file|gemini|gopher):\/\//i.test(url)) createTab(url);
+		if (/^(https?|file|gemini|gopher|sernet):\/\//i.test(url)) createTab(url);
 		return { action: 'deny' };
 	});
 	wc.on('before-input-event', hotkeys);
@@ -1601,7 +1603,7 @@ function originOf(url) {
 }
 
 function persistable(url) {
-	return url.length <= 2048 && /^(https?|file|problet|gemini|gopher):\/\//i.test(url);
+	return url.length <= 2048 && /^(https?|file|problet|gemini|gopher|sernet):\/\//i.test(url);
 }
 
 function saveSession() {
@@ -1647,7 +1649,7 @@ function wireTab(tab) {
 		if (disposition === 'new-window' && !tab.tor && /^(https?:\/\/|about:blank$)/i.test(url)) {
 			return { action: 'allow', overrideBrowserWindowOptions: { parent: win, autoHideMenuBar: true, backgroundColor: bgColor() } };
 		}
-		if (/^(https?|file|gemini|gopher):\/\//i.test(url)) createTab(url, { afterId: tab.id });
+		if (/^(https?|file|gemini|gopher|sernet):\/\//i.test(url)) createTab(url, { afterId: tab.id });
 		return { action: 'deny' };
 	});
 	wc.on('did-create-window', (child) => {
@@ -1730,7 +1732,8 @@ function wireTab(tab) {
 		if (!tab.incognito) icons.forEach(cache.addIcon);
 		if (tab.icon && !tab.incognito) {
 			if (iconByOrigin.size > 3000) iconByOrigin.clear();
-			iconByOrigin.set(originOf(tab.view.webContents.getURL()), tab.icon);
+			const origin = originOf(tab.view.webContents.getURL());
+			if (origin) iconByOrigin.set(origin, tab.icon); // у SerNet и Gemini источника нет: значок одного сайта достался бы всем
 			bmicons.fillBookmarkIcons(tab.view.webContents.getURL(), tab.icon);
 		}
 		sendTabs();
@@ -1746,7 +1749,7 @@ function wireTab(tab) {
 	});
 	// Ссылка из инструментов разработчика («Открыть в новой вкладке»)
 	wc.on('devtools-open-url', (_e, url) => {
-		if (/^(https?|file|gemini|gopher):\/\//i.test(url)) createTab(url, { afterId: tab.id });
+		if (/^(https?|file|gemini|gopher|sernet):\/\//i.test(url)) createTab(url, { afterId: tab.id });
 	});
 	// Страница новой вкладки при загрузке забирает фокус себе: возвращаем его в адресную строку, чтобы можно было сразу печатать
 	wc.on('did-finish-load', () => {
@@ -1970,7 +1973,7 @@ function createTab(url, opts = {}) {
 		tab.pendingUrl = url;
 		tab.frozen = 'discarded';
 	}
-	else if (tab.tor && !tor.ready && /^(https?|gemini|gopher):/i.test(url || '')) view.webContents.loadURL(torPageUrl(url)).catch(() => {});
+	else if (tab.tor && !tor.ready && /^(https?|gemini|gopher|sernet):/i.test(url || '')) view.webContents.loadURL(torPageUrl(url)).catch(() => {});
 	else if (url) view.webContents.loadURL(url).catch(() => {});
 	if (tab.tor) startTor();
 
@@ -4062,7 +4065,7 @@ function showPageMenu(tab, params) {
 	const sep = () => {
 		if (t.length && t[t.length - 1].type !== 'separator') t.push({ type: 'separator' });
 	};
-	const web = (u) => /^(https?|file|gemini|gopher):\/\//i.test(u || '');
+	const web = (u) => /^(https?|file|gemini|gopher|sernet):\/\//i.test(u || '');
 
 	if (web(params.linkURL)) {
 		item('Открыть ссылку в новой вкладке', () => createTab(params.linkURL, { afterId: tab.id }));
@@ -4117,7 +4120,7 @@ function showPageMenu(tab, params) {
 		if (reader.active()) item('Остановить чтение вслух', () => reader.stop());
 		else item('Прочитать страницу вслух', () => reader.readPage(wc, 'page'));
 		if (!tab.incognito && /^https?:\/\//i.test(wc.getURL())) item('Установить как приложение', () => installWebApp(tab));
-		if (/^(https?|gemini|gopher):\/\//i.test(wc.getURL())) item('QR-код страницы', () => { if (tab.id === activeId) openQr(); });
+		if (/^(https?|gemini|gopher|sernet):\/\//i.test(wc.getURL())) item('QR-код страницы', () => { if (tab.id === activeId) openQr(); });
 		if (!tab.incognito && /^https?:\/\//i.test(wc.getURL())) item('Добавить страницу в веб-панели', () => addWebPanel(wc.getURL(), tab.title));
 	}
 	const pageUrl = wc.getURL();
@@ -5306,7 +5309,7 @@ function openQr(rect) {
 }
 handle('qr:get', () => {
 	const url = qrUrlOf(activeTab());
-	if (!/^(https?|gemini|gopher):\/\//i.test(url)) return { url: '', error: 'QR-код делается только для адресов сайтов' };
+	if (!/^(https?|gemini|gopher|sernet):\/\//i.test(url)) return { url: '', error: 'QR-код делается только для адресов сайтов' };
 	const code = qrcode.encode(url, 'M') || qrcode.encode(url, 'L');
 	if (!code) return { url, error: 'Адрес слишком длинный для QR-кода' };
 	return { url, svg: qrcode.toSvg(code), size: code.size };
@@ -5363,7 +5366,7 @@ handle('share:get', () => {
 	return {
 		logged: share.loggedIn(),
 		nick: share.nick(),
-		can: !!tab && !tab.view.virtual && /^(https?|file|gemini|gopher):/i.test(tab.view.webContents.getURL()),
+		can: !!tab && !tab.view.virtual && /^(https?|file|gemini|gopher|sernet):/i.test(tab.view.webContents.getURL()),
 		guest: isShareView(tab),
 		title: tab ? tab.title || '' : '',
 		url: tab ? (tab.view.virtual ? tab.pendingUrl || tab.url : tab.view.webContents.getURL()) || '' : '',
@@ -6531,17 +6534,20 @@ handle('containers:open', (id) => {
 	if (!openInContainer(NEWTAB, String(id))) throw new Error('Контейнер не найден');
 });
 
-// ---------- Gemini и Gopher ----------
-// Свои протоколы малого интернета: страницы собирает главный процесс (gemini.js, gopher.js) и отдаёт как обычный HTML
+// ---------- Gemini, Gopher и SerNet ----------
+// Свои протоколы малого интернета: страницы Gemini и Gopher собирает главный процесс (gemini.js, gopher.js) и отдаёт как обычный HTML,
+// файлы сайтов SerNet (sernet.js) отдаёт как есть
 
 const smallWeb = {
 	gem: gemini.create({ dir: () => app.getPath('userData'), tr, lang: () => i18nMain.lang() }),
 	gph: gopher.create({ tr, lang: () => i18nMain.lang() }),
+	ser: sernet.create({ tr, lang: () => i18nMain.lang() }),
 };
 // proxyOf: { host, port } — через SOCKS (Tor), false — Tor ещё не готов; без него — напрямую
 function handleSmallWeb(ses, proxyOf) {
 	ses.protocol.handle('gemini', smallWeb.gem.handler(proxyOf));
 	ses.protocol.handle('gopher', smallWeb.gph.handler(proxyOf));
+	ses.protocol.handle('sernet', smallWeb.ser.handler(proxyOf, ses));
 }
 
 // ---------- Tor ----------
@@ -6607,7 +6613,7 @@ tor.on('change', (st) => {
 				const u = new URL(wc.getURL());
 				if (u.protocol === 'problet:' && u.hostname === 'tor') target = u.searchParams.get('u') || '';
 			} catch (e) {}
-			if (/^(https?|gemini|gopher):/i.test(target)) wc.loadURL(target).catch(() => {});
+			if (/^(https?|gemini|gopher|sernet):/i.test(target)) wc.loadURL(target).catch(() => {});
 		}
 	});
 	store.notify('tor');
@@ -6651,7 +6657,7 @@ handle('tor:restart', () => {
 });
 handle('tor:open', (url) => {
 	const u = String(url || '');
-	openTor(/^(https?|gemini|gopher):\/\//i.test(u) ? u : '');
+	openTor(/^(https?|gemini|gopher|sernet):\/\//i.test(u) ? u : '');
 });
 handle('smallweb:state', () => ({ hosts: smallWeb.gem.hosts(), identities: smallWeb.gem.identities() }));
 handle('smallweb:forget-host', (key) => {
@@ -6676,7 +6682,7 @@ function wireToolbarFrames() {
 	});
 	// Ссылка в новой вкладке (средняя кнопка, target=_blank) со страницы браузера
 	wc.setWindowOpenHandler(({ url, disposition }) => {
-		if (/^(https?|file|problet):/i.test(url)) createTab(url, { afterId: activeId || undefined, activate: disposition !== 'background-tab' });
+		if (/^(https?|file|problet|gemini|gopher|sernet):/i.test(url)) createTab(url, { afterId: activeId || undefined, activate: disposition !== 'background-tab' });
 		return { action: 'deny' };
 	});
 	wc.on('console-message', (e) => {

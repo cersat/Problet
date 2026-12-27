@@ -92,7 +92,7 @@ function renderMenu(items, tr = (s) => s) {
 			out.push('<div class="row err">' + kind + sn.esc(it.text) + '</div>');
 		} else if (type === 'h' && /^\/?URL:/i.test(it.selector)) {
 			const href = it.selector.replace(/^\/?URL:/i, '');
-			const ok = /^(https?|gemini|gopher):\/\//i.test(href);
+			const ok = /^(https?|gemini|gopher|sernet):\/\//i.test(href);
 			out.push('<div class="row">' + kind + (ok ? '<a href="' + sn.esc(href) + '">' + sn.esc(it.text) + '</a>' : sn.esc(it.text) + ' <span class="kind">' + sn.esc(href) + '</span>') + '</div>');
 		} else if (type === '8' || type === 'T') {
 			out.push('<div class="row">' + kind + sn.esc(it.text) + ' <span class="kind" title="' + sn.esc(tr('Telnet Problet не открывает')) + '">' + sn.esc(it.host + ':' + it.port) + '</span></div>');

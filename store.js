@@ -328,8 +328,8 @@ const HISTORY_LIMIT = 500;
 const BOOKMARKS_LIMIT = 50000;
 const VISITS_LIMIT = 5000;
 const DOWNLOADS_LIMIT = 200;
-const VISIT_PROTOCOLS = /^(https?|file|gemini|gopher):/i;
-const ALLOWED_PROTOCOLS = ['http:', 'https:', 'file:', 'problet:', 'gemini:', 'gopher:'];
+const VISIT_PROTOCOLS = /^(https?|file|gemini|gopher|sernet):/i;
+const ALLOWED_PROTOCOLS = ['http:', 'https:', 'file:', 'problet:', 'gemini:', 'gopher:', 'sernet:'];
 const BAD_URL = 'Некорректный адрес. Допустимы http://, https:// и file://';
 
 // Остальные настройки проверяются по схеме: переключатели и списки допустимых значений

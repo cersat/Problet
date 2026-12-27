@@ -12,7 +12,7 @@ const sn = require('./smallnet');
 
 const DEFAULT_PORT = 1965;
 const MAX_REDIRECTS = 5;
-const LINK_SCHEMES = /^(gemini|gopher|https?):$/i;
+const LINK_SCHEMES = /^(gemini|gopher|sernet|https?):$/i;
 
 // ---------- Разбор адреса ----------
 

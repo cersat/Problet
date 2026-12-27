@@ -8,7 +8,7 @@ const { NAMED } = require('./share');
 
 const WORLD = 1818; // свой мир скриптов на странице
 const PART = 20000; // столько знаков текста отдаётся за раз
-const OPENABLE = /^(https?|gemini|gopher):$/;
+const OPENABLE = /^(https?|gemini|gopher|sernet):$/;
 const GRANTS = {
 	read: 'mcpRead', // смотреть вкладки
 	tabs: 'mcpTabs', // открывать, закрывать, переходить
@@ -101,7 +101,7 @@ function create(deps) {
 		} catch (e) {
 			throw new Error('Not a valid address: ' + String(raw).slice(0, 200));
 		}
-		if (!OPENABLE.test(u.protocol)) throw new Error('Assistants can open only http, https, gemini and gopher addresses');
+		if (!OPENABLE.test(u.protocol)) throw new Error('Assistants can open only http, https, gemini, gopher and sernet addresses');
 		if (deps.isTorUrl(u.href)) throw new Error('.onion sites open only in private Tor tabs, which assistants cannot access');
 		if (deps.isShareUrl(u.href)) throw new Error('Problet Share links are opened by the user');
 		return u.href;
