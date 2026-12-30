@@ -946,8 +946,7 @@ async function removeFolderAsk(id) {
 // Звук вкладки: играет ли страница сейчас и выключен ли у неё звук. У внутренних страниц звука нет
 function tabAudio(t) {
 	const wc = t.view.virtual ? null : t.view.webContents;
-	if (!wc || wc.isDestroyed()) return { audible: false, muted: !!t.muted };
-	return { audible: wc.isCurrentlyAudible(), muted: wc.isAudioMuted() };
+	return { audible: !!wc && !wc.isDestroyed() && wc.isCurrentlyAudible(), muted: !!t.muted };
 }
 
 function setTabMuted(tab, muted) {
@@ -956,6 +955,37 @@ function setTabMuted(tab, muted) {
 	if (wc && !wc.isDestroyed()) wc.setAudioMuted(tab.muted);
 	sendTabs();
 }
+
+// Linux: если звук системы не открылся с первого раза, Chromium играет в пустоту, пока хоть одна страница держит звук открытым: все сайты молчат до перезапуска.
+// Каждый звук, дошедший до PulseAudio или PipeWire, — отдельный поток threaded-ml в звуковом процессе, ещё один всегда занят связью с сервером
+let soundTimer = null;
+function soundLost() {
+	if (!webContents.getAllWebContents().some((w) => w.isCurrentlyAudible() && !w.isAudioMuted())) return false;
+	try {
+		const dir = '/proc/' + app.getAppMetrics().find((p) => /audio/i.test(p.serviceName)).pid + '/task/';
+		return fs.readdirSync(dir).filter((id) => fs.readFileSync(dir + id + '/comm', 'utf8') === 'threaded-ml\n').length === 1;
+	} catch (e) { // звуковой процесс как раз меняется
+		return false;
+	}
+}
+
+// Страницы ненадолго глушатся: Chromium закрывает пустой вывод (на это у него 5 секунд) и открывает настоящий. Перезагружать их не нужно
+function checkSound(tries = 3) {
+	if (soundTimer || process.platform !== 'linux') return;
+	soundTimer = setTimeout(() => {
+		soundTimer = null;
+		if (!tries || !soundLost()) return;
+		log('звук не дошёл до системы, открываю его заново');
+		const list = webContents.getAllWebContents().filter((w) => !w.isAudioMuted());
+		for (const w of list) w.setAudioMuted(true);
+		soundTimer = setTimeout(() => {
+			soundTimer = null;
+			for (const w of list) if (!w.isDestroyed() && !tabs.some((t) => t.muted && t.view.webContents === w)) w.setAudioMuted(false);
+			checkSound(tries - 1);
+		}, 6500);
+	}, 3000);
+}
+app.on('web-contents-created', (_e, wc) => wc.on('audio-state-changed', () => checkSound()));
 
 // ---------- Автообновление вкладки по таймеру ----------
 // Таймер живёт, пока открыта вкладка, и после перезапуска не возвращается. Выгруженную вкладку и внутреннюю страницу не трогает
